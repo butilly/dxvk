@@ -788,6 +788,11 @@ namespace dxvk {
     Rc<DxvkDevice>              m_device;
 
     D3D11ContextState           m_state;
+    bool m_traceScene = false;
+    const char* m_vsWriter = "initial";
+    void* m_vsWriterCaller = nullptr;
+    uint32_t m_sceneSamples[2] = {};
+    void TraceSceneDraw(void* caller);
     UINT                        m_flags;
 
     DxvkStagingBuffer           m_staging;
