@@ -162,6 +162,10 @@ namespace dxvk {
     m_chunkId = m_commandList->AddCommandList(commandList);
     
     // Restore deferred context state
+    if (m_traceScene && !RestoreContextState) {
+      m_vsWriter = "ExecuteCommandList(FALSE)";
+      m_vsWriterCaller = __builtin_return_address(0);
+    }
     if (RestoreContextState)
       RestoreCommandListState();
     else
@@ -195,6 +199,10 @@ namespace dxvk {
     m_commandList = CreateCommandList();
     m_chunkId = 0;
     
+    if (m_traceScene && !RestoreDeferredContextState) {
+      m_vsWriter = "FinishCommandList(FALSE)";
+      m_vsWriterCaller = __builtin_return_address(0);
+    }
     if (RestoreDeferredContextState)
       RestoreCommandListState();
     else

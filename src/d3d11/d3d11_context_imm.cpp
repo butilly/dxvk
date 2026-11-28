@@ -266,6 +266,10 @@ namespace dxvk {
     });
 
     // Restore the immediate context's state
+    if (m_traceScene && !RestoreContextState) {
+      m_vsWriter = "ExecuteCommandList(FALSE)";
+      m_vsWriterCaller = __builtin_return_address(0);
+    }
     if (RestoreContextState)
       RestoreCommandListState();
     else
@@ -791,6 +795,10 @@ namespace dxvk {
 
     oldState->SetState(m_state);
     newState->GetState(m_state);
+    if (m_traceScene) {
+      m_vsWriter = "SwapDeviceContextState";
+      m_vsWriterCaller = __builtin_return_address(0);
+    }
 
     // Restore all state affected by the new context state
     RestoreCommandListState();

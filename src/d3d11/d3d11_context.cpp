@@ -1,4 +1,5 @@
 #include <algorithm>
+#include "../util/util_env.h"
 
 #include "d3d11_context.h"
 #include "d3d11_context_def.h"
@@ -20,6 +21,7 @@ namespace dxvk {
     m_staging   (Device, StagingBufferSize),
     m_csFlags   (CsFlags),
     m_csChunk   (AllocCsChunk()) {
+    m_traceScene = env::getExeName() == "sdhdship.exe";
     // Create local allocation cache with the same properties
     // that we will use for common dynamic buffer types
     uint32_t cachedDynamic = pParent->GetOptions()->cachedDynamicResources;
@@ -132,6 +134,10 @@ namespace dxvk {
   void STDMETHODCALLTYPE D3D11CommonContext<ContextType>::ClearState() {
     D3D10DeviceLock lock = LockContext();
 
+    if (m_traceScene) {
+      m_vsWriter = "ClearState";
+      m_vsWriterCaller = __builtin_return_address(0);
+    }
     ResetCommandListState();
     ResetContextState();
   }
@@ -1034,6 +1040,21 @@ namespace dxvk {
 
 
   template<typename ContextType>
+  void D3D11CommonContext<ContextType>::TraceSceneDraw(void* caller) {
+    const bool hasVs = m_state.vs.ptr() != nullptr;
+    auto& seen = m_sceneSamples[hasVs];
+    if (seen >= 65536)
+      return;
+    ++seen;
+    if (seen > 8 && seen % 1024 != 0)
+      return;
+    Logger::info(str::format("SceneState draw=", caller, " sample=", seen,
+      " context=", this, " deferred=", IsDeferred, " vs=", m_state.vs.ptr(),
+      " writer=", m_vsWriter, " writerCaller=", m_vsWriterCaller,
+      " color0=", m_state.om.rtvs[0].ptr(), " depth=", m_state.om.dsv.ptr()));
+  }
+
+  template<typename ContextType>
   void STDMETHODCALLTYPE D3D11CommonContext<ContextType>::Draw(
           UINT            VertexCount,
           UINT            StartVertexLocation) {
@@ -1047,6 +1068,9 @@ namespace dxvk {
     draw.instanceCount = 1u;
     draw.firstVertex   = StartVertexLocation;
     draw.firstInstance = 0u;
+
+    if (unlikely(m_traceScene))
+      TraceSceneDraw(__builtin_return_address(0));
 
     BatchDraw(draw);
   }
@@ -1069,6 +1093,9 @@ namespace dxvk {
     draw.vertexOffset  = BaseVertexLocation;
     draw.firstInstance = 0u;
 
+    if (unlikely(m_traceScene))
+      TraceSceneDraw(__builtin_return_address(0));
+
     BatchDrawIndexed(draw);
   }
 
@@ -1089,6 +1116,9 @@ namespace dxvk {
     draw.instanceCount = InstanceCount;
     draw.firstVertex   = StartVertexLocation;
     draw.firstInstance = StartInstanceLocation;
+
+    if (unlikely(m_traceScene))
+      TraceSceneDraw(__builtin_return_address(0));
 
     BatchDraw(draw);
   }
@@ -1112,6 +1142,9 @@ namespace dxvk {
     draw.firstIndex    = StartIndexLocation;
     draw.vertexOffset  = BaseVertexLocation;
     draw.firstInstance = StartInstanceLocation;
+
+    if (unlikely(m_traceScene))
+      TraceSceneDraw(__builtin_return_address(0));
 
     BatchDrawIndexed(draw);
   }
@@ -1396,6 +1429,10 @@ namespace dxvk {
     D3D10DeviceLock lock = LockContext();
 
     auto shader = static_cast<D3D11VertexShader*>(pVertexShader);
+    if (m_traceScene) {
+      m_vsWriter = shader ? "VSSetShader(non-null)" : "VSSetShader(null)";
+      m_vsWriterCaller = __builtin_return_address(0);
+    }
     SetClassInstances<D3D11ShaderType::eVertex>(
       shader ? shader->GetCommonShader() : nullptr, ppClassInstances, NumClassInstances);
 
