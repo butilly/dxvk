@@ -793,7 +793,8 @@ namespace dxvk {
     escape.PrivateDriverDataSize = sizeof(desc);
     escape.hContext = m_image->storage()->kmtLocal();
 
-    if (!D3DKMTEscape(&escape))
+    const NTSTATUS updateStatus = D3DKMTEscape(&escape);
+    if (!updateStatus)
       return;
 
     /* try the legacy Proton shared resource implementation */
@@ -820,7 +821,9 @@ namespace dxvk {
     metadata.TextureLayout  = m_desc.TextureLayout;
 
     if (hSharedHandle == INVALID_HANDLE_VALUE || !setSharedMetadata(hSharedHandle, &metadata, sizeof(metadata))) {
-      Logger::warn("D3D11: Failed to write shared resource info for a texture");
+      Logger::warn(str::format("D3D11: Failed to write shared resource info for a texture: KMT local ",
+        escape.hContext, ", update status ", std::hex, uint32_t(updateStatus),
+        ", legacy handle opened ", hSharedHandle != INVALID_HANDLE_VALUE));
     }
 
     if (hSharedHandle != INVALID_HANDLE_VALUE)
