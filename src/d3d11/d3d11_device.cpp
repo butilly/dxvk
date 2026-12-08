@@ -1490,11 +1490,21 @@ namespace dxvk {
 
         Rc<DxvkKeyedMutex> mutex;
         if (d3dkmt.dxgi.keyed_mutex) {
+          const bool hostKeyed = query.PrivateRuntimeDataSize == sizeof(d3dkmt.hostKeyed)
+            && d3dkmt.dxgi.version == 4 && !d3dkmt.dxgi.nt_shared
+            && d3dkmt.hostKeyed.tag == DxvkHostKeyedMutexTag
+            && !d3dkmt.dxgi.sync_handle && d3dkmt.dxgi.mutex_handle;
+          if (!fence && !hostKeyed) {
+            Logger::warn("D3D11Device::OpenSharedResource: Keyed texture has no shared fence");
+            return DXGI_ERROR_UNSUPPORTED;
+          }
+
           D3DKMT_OPENKEYEDMUTEX openMutex = { };
           openMutex.hSharedHandle = d3dkmt.dxgi.mutex_handle;
 
           if (D3DKMTOpenKeyedMutex(&openMutex)) {
             Logger::warn(str::format("D3D11Device::OpenSharedResource: Failed to open keyed mutex: ", d3dkmt.dxgi.keyed_mutex));
+            return DXGI_ERROR_UNSUPPORTED;
           } else {
             mutex = new DxvkKeyedMutex(m_dxvkDevice, std::move(fence), openMutex.hKeyedMutex, openMutex.hSharedHandle);
           }
@@ -1595,6 +1605,14 @@ namespace dxvk {
 
         Rc<DxvkKeyedMutex> mutex;
         if (open.hKeyedMutex) {
+          if (!fence) {
+            D3DKMT_DESTROYKEYEDMUTEX destroyMutex = { };
+            destroyMutex.hKeyedMutex = open.hKeyedMutex;
+            D3DKMTDestroyKeyedMutex(&destroyMutex);
+            Logger::warn("D3D11Device::OpenSharedResource1: Keyed texture has no shared fence");
+            return DXGI_ERROR_UNSUPPORTED;
+          }
+
           mutex = new DxvkKeyedMutex(m_dxvkDevice, std::move(fence), open.hKeyedMutex, 0);
         }
 
