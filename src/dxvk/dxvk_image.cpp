@@ -26,6 +26,8 @@ namespace dxvk {
 
     m_kmtLocal = create.hKeyedMutex;
     m_kmtGlobal = create.hSharedHandle;
+    if (!ntShared && m_kmtGlobal && !m_fence->kmtGlobal())
+      m_fence = nullptr;
   }
 
 
@@ -38,8 +40,6 @@ namespace dxvk {
     m_fence(fence),
     m_kmtLocal(kmtLocal),
     m_kmtGlobal(kmtGlobal) {
-    if (!fence)
-      Logger::err("DxvkKeyedMutex::DxvkKeyedMutex: No fence provided");
   }
 
     
@@ -69,15 +69,17 @@ namespace dxvk {
     if (status)
       return DXGI_ERROR_INVALID_CALL;
 
-    VkSemaphore semaphore = m_fence->handle();
-    VkSemaphoreWaitInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO };
-    info.semaphoreCount = 1;
-    info.pSemaphores = &semaphore;
-    info.pValues = &acquire.FenceValue;
+    if (m_fence) {
+      VkSemaphore semaphore = m_fence->handle();
+      VkSemaphoreWaitInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO };
+      info.semaphoreCount = 1;
+      info.pSemaphores = &semaphore;
+      info.pValues = &acquire.FenceValue;
 
-    if (m_vkd->vkWaitSemaphores(m_vkd->device(), &info, -1)) {
-      Logger::warn("DxvkKeyedMutex::AcquireSync: Failed to wait semaphore");
-      return DXGI_ERROR_INVALID_CALL;
+      if (m_vkd->vkWaitSemaphores(m_vkd->device(), &info, -1)) {
+        Logger::warn("DxvkKeyedMutex::AcquireSync: Failed to wait semaphore");
+        return DXGI_ERROR_INVALID_CALL;
+      }
     }
 
     m_fenceValue = acquire.FenceValue;
@@ -90,13 +92,15 @@ namespace dxvk {
     if (!m_owned.load(std::memory_order_acquire))
       return DXGI_ERROR_INVALID_CALL;
 
-    VkSemaphoreSignalInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO };
-    info.semaphore = m_fence->handle();
-    info.value = m_fenceValue + 1;
+    if (m_fence) {
+      VkSemaphoreSignalInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO };
+      info.semaphore = m_fence->handle();
+      info.value = m_fenceValue + 1;
 
-    if (m_vkd->vkSignalSemaphore(m_vkd->device(), &info)) {
-      Logger::warn("D3D11DXGIKeyedMutex::ReleaseSync: Failed to signal semaphore");
-      return DXGI_ERROR_INVALID_CALL;
+      if (m_vkd->vkSignalSemaphore(m_vkd->device(), &info)) {
+        Logger::warn("D3D11DXGIKeyedMutex::ReleaseSync: Failed to signal semaphore");
+        return DXGI_ERROR_INVALID_CALL;
+      }
     }
 
     D3DKMT_RELEASEKEYEDMUTEX release = { };
@@ -453,8 +457,8 @@ namespace dxvk {
           subresource.mipLevel += 1u;
         }
       }
-
       return true;
+
     }
   }
 
@@ -524,8 +528,8 @@ namespace dxvk {
 
         m_globalLayout = VK_IMAGE_LAYOUT_MAX_ENUM;
       }
-
       // Update entries contained in the subresource range
+
       VkImageAspectFlags aspects = subresources.aspectMask;
 
       while (aspects) {

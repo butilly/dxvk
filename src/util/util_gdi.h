@@ -421,9 +421,18 @@ namespace dxvk {
 
   static_assert( sizeof(struct d3dkmt_d3d12_desc) == 0x108 );
 
+  // Private D3D11 descriptor trailer: the exporter waits for GPU completion
+  // before releasing the shared D3DKMT key, so no timeline import is needed.
+  constexpr UINT DxvkHostKeyedMutexTag = 0x4b4d4831;
+  struct d3dkmt_host_keyed_desc {
+      d3dkmt_d3d11_desc texture;
+      UINT tag;
+  };
+
   union d3dkmt_desc
   {
       struct d3dkmt_dxgi_desc     dxgi;
+      d3dkmt_host_keyed_desc      hostKeyed;
       struct d3dkmt_d3d9_desc     d3d9;   /* if dxgi.size == sizeof(d3d9)  && dxgi.version == 1 && sizeof(desc) == sizeof(d3d9) */
       struct d3dkmt_d3d11_desc    d3d11;  /* if dxgi.size == sizeof(d3d11) && dxgi.version == 4 && sizeof(desc) >= sizeof(d3d11) */
       struct d3dkmt_d3d12_desc    d3d12;  /* if dxgi.size == sizeof(d3d11) && dxgi.version == 0 && sizeof(desc) == sizeof(d3d12) */
