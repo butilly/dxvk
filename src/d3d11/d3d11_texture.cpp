@@ -732,7 +732,8 @@ namespace dxvk {
   
   
   void D3D11CommonTexture::ExportImageInfo() {
-    struct d3dkmt_d3d11_desc desc = { };
+    d3dkmt_host_keyed_desc kmtMetadata = { };
+    auto& desc = kmtMetadata.texture;
     desc.dxgi.size = sizeof(desc);
     desc.dxgi.version = 4;
     desc.dxgi.keyed_mutex = !!(m_desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX);
@@ -746,6 +747,8 @@ namespace dxvk {
       if (keyedMutex) {
         auto syncObject = keyedMutex->getSyncObject();
         desc.dxgi.sync_handle = syncObject ? syncObject->kmtGlobal() : 0;
+        if (!desc.dxgi.nt_shared && desc.dxgi.mutex_handle && !syncObject)
+          kmtMetadata.tag = DxvkHostKeyedMutexTag;
       }
     }
 
@@ -789,11 +792,12 @@ namespace dxvk {
 
     D3DKMT_ESCAPE escape = { };
     escape.Type = D3DKMT_ESCAPE_UPDATE_RESOURCE_WINE;
-    escape.pPrivateDriverData = &desc;
-    escape.PrivateDriverDataSize = sizeof(desc);
+    escape.pPrivateDriverData = &kmtMetadata;
+    escape.PrivateDriverDataSize = kmtMetadata.tag ? sizeof(kmtMetadata) : sizeof(desc);
     escape.hContext = m_image->storage()->kmtLocal();
 
-    if (!D3DKMTEscape(&escape))
+    const NTSTATUS updateStatus = D3DKMTEscape(&escape);
+    if (!updateStatus)
       return;
 
     /* try the legacy Proton shared resource implementation */
@@ -820,7 +824,9 @@ namespace dxvk {
     metadata.TextureLayout  = m_desc.TextureLayout;
 
     if (hSharedHandle == INVALID_HANDLE_VALUE || !setSharedMetadata(hSharedHandle, &metadata, sizeof(metadata))) {
-      Logger::warn("D3D11: Failed to write shared resource info for a texture");
+      Logger::warn(str::format("D3D11: Failed to write shared resource info for a texture: KMT local ",
+        escape.hContext, ", update status ", std::hex, uint32_t(updateStatus),
+        ", legacy handle opened ", hSharedHandle != INVALID_HANDLE_VALUE));
     }
 
     if (hSharedHandle != INVALID_HANDLE_VALUE)
