@@ -732,8 +732,8 @@ namespace dxvk {
   
   
   void D3D11CommonTexture::ExportImageInfo() {
-    d3dkmt_host_keyed_desc metadata = { };
-    auto& desc = metadata.texture;
+    d3dkmt_host_keyed_desc kmtMetadata = { };
+    auto& desc = kmtMetadata.texture;
     desc.dxgi.size = sizeof(desc);
     desc.dxgi.version = 4;
     desc.dxgi.keyed_mutex = !!(m_desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX);
@@ -748,7 +748,7 @@ namespace dxvk {
         auto syncObject = keyedMutex->getSyncObject();
         desc.dxgi.sync_handle = syncObject ? syncObject->kmtGlobal() : 0;
         if (!desc.dxgi.nt_shared && desc.dxgi.mutex_handle && !syncObject)
-          metadata.tag = DxvkHostKeyedMutexTag;
+          kmtMetadata.tag = DxvkHostKeyedMutexTag;
       }
     }
 
@@ -792,8 +792,8 @@ namespace dxvk {
 
     D3DKMT_ESCAPE escape = { };
     escape.Type = D3DKMT_ESCAPE_UPDATE_RESOURCE_WINE;
-    escape.pPrivateDriverData = &metadata;
-    escape.PrivateDriverDataSize = metadata.tag ? sizeof(metadata) : sizeof(desc);
+    escape.pPrivateDriverData = &kmtMetadata;
+    escape.PrivateDriverDataSize = kmtMetadata.tag ? sizeof(kmtMetadata) : sizeof(desc);
     escape.hContext = m_image->storage()->kmtLocal();
 
     const NTSTATUS updateStatus = D3DKMTEscape(&escape);
