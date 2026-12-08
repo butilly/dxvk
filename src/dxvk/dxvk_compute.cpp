@@ -162,12 +162,32 @@ namespace dxvk {
     if (flags.flags)
       flags.pNext = std::exchange(info.pNext, &flags);
 
+    // Exercise the named-module driver path without changing the shader or
+    // specialization data. Leave stages with extra mapping metadata alone.
+    VkShaderModule module = VK_NULL_HANDLE;
+    if (target && !m_device->canUseDescriptorHeap()) {
+      const auto* moduleInfo = static_cast<const VkShaderModuleCreateInfo*>(info.stage.pNext);
+      if (moduleInfo && moduleInfo->sType == VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO
+       && !moduleInfo->pNext) {
+        Logger::info("Compute explicit shader module begin");
+        VkResult result = vk->vkCreateShaderModule(vk->device(), moduleInfo, nullptr, &module);
+        Logger::info(str::format("Compute explicit shader module end: ", result));
+        if (result == VK_SUCCESS) {
+          info.stage.module = module;
+          info.stage.pNext = nullptr;
+        } else
+          module = VK_NULL_HANDLE;
+      }
+    }
     VkPipeline pipeline = VK_NULL_HANDLE;
     const auto trace = str::format("specialized shader=", m_shaders.cs->debugName(), " thread=", dxvk::this_thread::get_id());
     Logger::info(str::format("Compute pipeline begin: ", trace));
     VkResult vr = vk->vkCreateComputePipelines(vk->device(),
           VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
     Logger::info(str::format("Compute pipeline end: ", trace, " result=", vr));
+
+    if (module)
+      vk->vkDestroyShaderModule(vk->device(), module, nullptr);
 
     if (vr != VK_SUCCESS) {
       Logger::err(str::format("DxvkComputePipeline: Failed to compile pipeline: ", vr));
