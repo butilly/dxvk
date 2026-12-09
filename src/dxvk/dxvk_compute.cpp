@@ -138,12 +138,17 @@ namespace dxvk {
       Logger::info(str::format("Compute literal local size applied: ", useLiteralLocalSize(code)));
       // The layout may reserve specialization slots unused by the final module.
       bool hasSpecId = false;
+      uint32_t loopsMarked = 0;
       for (auto op : code) {
+        if (op.opCode() == spv::OpLoopMerge && op.length() == 4 && !op.arg(3)) {
+          op.setArg(3, spv::LoopControlDontUnrollMask);
+          loopsMarked++;
+        }
         if (op.opCode() == spv::OpDecorate && op.length() >= 4 && op.arg(2) == spv::DecorationSpecId) {
           hasSpecId = true;
-          break;
         }
       }
+      Logger::info(str::format("Compute DontUnroll loops marked: ", loopsMarked));
       if (!hasSpecId) {
         Logger::info(str::format("Compute omitted unused specialization map: ", specInfo->mapEntryCount, " entries"));
         specInfo = nullptr;
