@@ -165,8 +165,26 @@ namespace dxvk {
 
     // Some image formats (i.e. the R32G32B32 ones) are
     // only supported with linear tiling on most GPUs
-    if (!CheckImageSupport(&imageInfo, VK_IMAGE_TILING_OPTIMAL))
+    if (!CheckImageSupport(&imageInfo, VK_IMAGE_TILING_OPTIMAL)) {
       imageInfo.tiling = VK_IMAGE_TILING_LINEAR;
+
+      // Unbound NV12 video surfaces need plane views, but do not need
+      // extended usage if the base format supports sampling and transfers.
+      const bool keyedKmt = m_desc.MiscFlags == D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+      const bool privateSurface = !m_desc.MiscFlags && !imageInfo.shared;
+      if (m_desc.Format == DXGI_FORMAT_NV12 && !m_desc.BindFlags
+       && (privateSurface || keyedKmt) && !CheckImageSupport(&imageInfo, VK_IMAGE_TILING_LINEAR)) {
+        auto candidate = imageInfo;
+        candidate.flags &= ~VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;
+        for (auto tiling : { VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_TILING_LINEAR }) {
+          if (CheckImageSupport(&candidate, tiling, keyedKmt)) {
+            imageInfo.flags = candidate.flags;
+            imageInfo.tiling = tiling;
+            break;
+          }
+        }
+      }
+    }
     
     // Determine map mode based on our findings
     VkMemoryPropertyFlags memoryProperties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
@@ -516,7 +534,8 @@ namespace dxvk {
 
   BOOL D3D11CommonTexture::CheckImageSupport(
     const DxvkImageCreateInfo*  pImageInfo,
-          VkImageTiling         Tiling) const {
+          VkImageTiling         Tiling,
+          bool                  requireSharing) const {
     // D3D12 images always use optimal tiling
     if (m_11on12.Resource != nullptr && Tiling != VK_IMAGE_TILING_OPTIMAL)
       return FALSE;
@@ -527,6 +546,12 @@ namespace dxvk {
     formatQuery.tiling = Tiling;
     formatQuery.usage = pImageInfo->usage;
     formatQuery.flags = pImageInfo->flags;
+    if (requireSharing) {
+      if (!m_device->GetDXVKDevice()->features().khrExternalMemoryWin32)
+        return FALSE;
+
+      formatQuery.handleType = pImageInfo->sharing.type;
+    }
 
     if (pImageInfo->flags & VK_IMAGE_CREATE_EXTENDED_USAGE_BIT)
       formatQuery.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
@@ -535,6 +560,14 @@ namespace dxvk {
     
     if (!properties)
       return FALSE;
+
+    // Both devices must be able to use the same tiling for this KMT image.
+    if (requireSharing) {
+      constexpr VkExternalMemoryFeatureFlags required = VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT
+                                                      | VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT;
+      if ((properties->externalFeatures & required) != required)
+        return FALSE;
+    }
 
     return (pImageInfo->extent.width  <= properties->maxExtent.width)
         && (pImageInfo->extent.height <= properties->maxExtent.height)
