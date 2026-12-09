@@ -165,8 +165,24 @@ namespace dxvk {
 
     // Some image formats (i.e. the R32G32B32 ones) are
     // only supported with linear tiling on most GPUs
-    if (!CheckImageSupport(&imageInfo, VK_IMAGE_TILING_OPTIMAL))
+    if (!CheckImageSupport(&imageInfo, VK_IMAGE_TILING_OPTIMAL)) {
       imageInfo.tiling = VK_IMAGE_TILING_LINEAR;
+
+      // Unbound NV12 video surfaces need plane views, but do not need
+      // extended usage if the base format supports sampling and transfers.
+      if (m_desc.Format == DXGI_FORMAT_NV12 && !m_desc.BindFlags && !m_desc.MiscFlags
+       && !imageInfo.shared && !CheckImageSupport(&imageInfo, VK_IMAGE_TILING_LINEAR)) {
+        auto candidate = imageInfo;
+        candidate.flags &= ~VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;
+        for (auto tiling : { VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_TILING_LINEAR }) {
+          if (CheckImageSupport(&candidate, tiling)) {
+            imageInfo.flags = candidate.flags;
+            imageInfo.tiling = tiling;
+            break;
+          }
+        }
+      }
+    }
     
     // Determine map mode based on our findings
     VkMemoryPropertyFlags memoryProperties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
