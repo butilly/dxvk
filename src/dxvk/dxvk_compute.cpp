@@ -133,10 +133,23 @@ namespace dxvk {
     auto code = m_shaders.cs->getCode(m_layout.getBindingMap(DxvkPipelineLayoutType::Merged), nullptr);
     bool target = m_shaders.cs->debugName() == "cs.dc7f676e3aecffe80400e61bf8a09e06"
                && env::getExeName() == "DropDuchy-Win64-Shipping.exe";
+    const VkSpecializationInfo* specInfo = &scState.scInfo;
     if (target) {
       Logger::info(str::format("Compute literal local size applied: ", useLiteralLocalSize(code)));
+      // The layout may reserve specialization slots unused by the final module.
+      bool hasSpecId = false;
+      for (auto op : code) {
+        if (op.opCode() == spv::OpDecorate && op.length() >= 4 && op.arg(2) == spv::DecorationSpecId) {
+          hasSpecId = true;
+          break;
+        }
+      }
+      if (!hasSpecId) {
+        Logger::info(str::format("Compute omitted unused specialization map: ", specInfo->mapEntryCount, " entries"));
+        specInfo = nullptr;
+      }
     }
-    stageInfo.addStage(VK_SHADER_STAGE_COMPUTE_BIT, std::move(code), &scState.scInfo);
+    stageInfo.addStage(VK_SHADER_STAGE_COMPUTE_BIT, std::move(code), specInfo);
 
     VkPipelineCreateFlags2CreateInfo flags = { VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO };
 
