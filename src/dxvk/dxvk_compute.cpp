@@ -122,6 +122,31 @@ namespace dxvk {
     return false;
   }
 
+  // This shader only addresses descriptor-backed buffers. Check the final
+  // module, since layout fixups can introduce physical buffer pointers.
+  static bool useLogicalAddressing(SpirvCodeBuffer& code) {
+    uint32_t capability = 0;
+    uint32_t model = 0;
+    for (auto op : code) {
+      if ((op.opCode() == spv::OpTypePointer && op.arg(2) == spv::StorageClassPhysicalStorageBuffer)
+       || (op.opCode() == spv::OpTypeForwardPointer && op.arg(2) == spv::StorageClassPhysicalStorageBuffer))
+        return false;
+
+      if (op.opCode() == spv::OpCapability && op.arg(1) == spv::CapabilityPhysicalStorageBufferAddresses)
+        capability = op.offset();
+      if (op.opCode() == spv::OpMemoryModel && op.arg(1) == spv::AddressingModelPhysicalStorageBuffer64)
+        model = op.offset();
+    }
+    if (!capability || !model)
+      return false;
+
+    code.data()[model + 1] = spv::AddressingModelLogical;
+    code.beginInsertion(capability);
+    code.erase(2);
+    code.endInsertion();
+    return true;
+  }
+
   VkPipeline DxvkComputePipeline::createPipeline(
     const DxvkComputePipelineStateInfo& state) const {
     auto vk = m_device->vkd();
@@ -135,6 +160,7 @@ namespace dxvk {
                && env::getExeName() == "DropDuchy-Win64-Shipping.exe";
     const VkSpecializationInfo* specInfo = &scState.scInfo;
     if (target) {
+      Logger::info(str::format("Compute logical addressing applied: ", useLogicalAddressing(code)));
       Logger::info(str::format("Compute literal local size applied: ", useLiteralLocalSize(code)));
       // The layout may reserve specialization slots unused by the final module.
       bool hasSpecId = false;
