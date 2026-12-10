@@ -547,8 +547,10 @@ namespace dxvk {
     formatQuery.usage = pImageInfo->usage;
     formatQuery.flags = pImageInfo->flags;
     if (requireSharing) {
-      if (!m_device->GetDXVKDevice()->features().khrExternalMemoryWin32)
+      if (!m_device->GetDXVKDevice()->features().khrExternalMemoryWin32) {
+        Logger::warn("D3D11: NV12 keyed probe: Win32 external memory unavailable");
         return FALSE;
+      }
 
       formatQuery.handleType = pImageInfo->sharing.type;
     }
@@ -557,6 +559,16 @@ namespace dxvk {
       formatQuery.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 
     auto properties = m_device->GetDXVKDevice()->getFormatLimits(formatQuery);
+    if (requireSharing) {
+      Logger::warn(str::format("D3D11: NV12 keyed probe: tiling=", uint32_t(Tiling),
+        " extent=", pImageInfo->extent.width, "x", pImageInfo->extent.height,
+        " handle=", uint32_t(formatQuery.handleType), " usage=", formatQuery.usage,
+        " flags=", formatQuery.flags, " querySucceeded=", bool(properties),
+        " externalFeatures=", properties ? properties->externalFeatures : 0u,
+        " maxWidth=", properties ? properties->maxExtent.width : 0u,
+        " maxHeight=", properties ? properties->maxExtent.height : 0u,
+        " sampleCounts=", properties ? properties->sampleCounts : 0u));
+    }
     
     if (!properties)
       return FALSE;
