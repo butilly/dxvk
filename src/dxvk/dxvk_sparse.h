@@ -429,9 +429,12 @@ namespace dxvk {
    * \brief Resource residency status
    */
   enum class DxvkResourceResidency : uint32_t {
-    Resident  = 0u, ///< Resource is resident in desired memory type
-    Demoted   = 1u, ///< Resource is likely unused and may get evicted
-    Evicted   = 2u, ///< Resource got evicted to system memory
+    Resident            = 0u, ///< Resource is resident in desired memory type
+    ResidentSuboptimal  = 1u, ///< Resource is in device-local memory, but not the desired type
+    Demoted             = 2u, ///< Resource is likely unused and may get evicted
+    DemotedSuboptimal   = 3u, ///< Resource is likely unused and may get evicted
+    Evicted             = 4u, ///< Resource got evicted to system memory
+    Promoted            = 5u, ///< Resource is enqueued to be moved to preferred memory
   };
 
 
@@ -633,10 +636,17 @@ namespace dxvk {
       DxvkResourceResidency status = m_residency.load();
 
       if (status == DxvkResourceResidency::Resident
-       && m_residency.compare_exchange_strong(status, DxvkResourceResidency::Demoted))
-        return false;
+       || status == DxvkResourceResidency::ResidentSuboptimal) {
+        auto newStatus = status == DxvkResourceResidency::Resident
+          ? DxvkResourceResidency::Demoted
+          : DxvkResourceResidency::DemotedSuboptimal;
 
-      return status == DxvkResourceResidency::Demoted;
+         if (m_residency.compare_exchange_strong(status, newStatus))
+          return false;
+      }
+
+      return status == DxvkResourceResidency::Demoted
+          || status == DxvkResourceResidency::DemotedSuboptimal;
     }
 
     /**
@@ -653,12 +663,47 @@ namespace dxvk {
       if (likely(status == DxvkResourceResidency::Resident))
         return;
 
-      if (status == DxvkResourceResidency::Demoted
-       && m_residency.compare_exchange_strong(status, DxvkResourceResidency::Resident))
-        return;
+      while (true) {
+        switch (status) {
+          case DxvkResourceResidency::Demoted:
+          case DxvkResourceResidency::DemotedSuboptimal: {
+            auto newStatus = status == DxvkResourceResidency::Demoted
+              ? DxvkResourceResidency::Resident
+              : DxvkResourceResidency::ResidentSuboptimal;
 
-      if (status == DxvkResourceResidency::Evicted)
-        makeResourceResident();
+            if (m_residency.compare_exchange_strong(status, newStatus))
+              return;
+          } break;
+
+          case DxvkResourceResidency::ResidentSuboptimal:
+          case DxvkResourceResidency::Evicted: {
+            DxvkAllocationModes mode(DxvkAllocationMode::NoFallback);
+
+            if (status == DxvkResourceResidency::ResidentSuboptimal)
+              mode.set(DxvkAllocationMode::NoSuballocation);
+
+            if (m_residency.compare_exchange_strong(status, DxvkResourceResidency::Promoted)) {
+              makeResourceResident(mode);
+              return;
+            }
+          } break;
+
+          default:
+            return;
+        }
+      }
+    }
+
+    /**
+     * \brief Reverts residency status to evicted on relocation failure
+     *
+     * Only has an effect if the current residency status is \c Promoted.
+     */
+    void revertResidency() {
+      DxvkResourceResidency status = m_residency.load();
+
+      if (status == DxvkResourceResidency::Promoted)
+        m_residency.compare_exchange_strong(status, DxvkResourceResidency::Evicted);
     }
 
     /**
@@ -730,7 +775,7 @@ namespace dxvk {
 
     bool                  m_hasGfxStores = false;
 
-    void makeResourceResident();
+    void makeResourceResident(DxvkAllocationModes mode);
 
     static constexpr uint64_t getIncrement(DxvkAccess access) {
       return uint64_t(1u) << (uint32_t(access) * 20u);
