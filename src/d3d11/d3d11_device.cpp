@@ -1596,6 +1596,8 @@ namespace dxvk {
         Rc<DxvkKeyedMutex> mutex;
         if (open.hKeyedMutex) {
           mutex = new DxvkKeyedMutex(m_dxvkDevice, std::move(fence), open.hKeyedMutex, 0);
+          if (!mutex->getSyncObject())
+            return E_INVALIDARG;
         }
 
         D3D11_COMMON_TEXTURE_DESC desc = { };

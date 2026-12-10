@@ -18,6 +18,11 @@ namespace dxvk {
     if (!m_fence)
       throw DxvkError("DxvkKeyedMutex: Failed to create fence");
 
+    // A private semaphore cannot be waited on by the importing device.
+    // With no global fence, both KMT peers use synchronous key handoff.
+    if (!ntShared && !m_fence->kmtGlobal())
+      m_fence = nullptr;
+
     D3DKMT_CREATEKEYEDMUTEX2 create = { };
     create.Flags.NtSecuritySharing = ntShared;
     create.InitialValue = initialValue;
@@ -38,8 +43,6 @@ namespace dxvk {
     m_fence(fence),
     m_kmtLocal(kmtLocal),
     m_kmtGlobal(kmtGlobal) {
-    if (!fence)
-      Logger::err("DxvkKeyedMutex::DxvkKeyedMutex: No fence provided");
   }
 
     
@@ -69,6 +72,11 @@ namespace dxvk {
     if (status)
       return DXGI_ERROR_INVALID_CALL;
 
+    if (!m_fence) {
+      m_owned.store(true, std::memory_order_release);
+      return S_OK;
+    }
+
     VkSemaphore semaphore = m_fence->handle();
     VkSemaphoreWaitInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO };
     info.semaphoreCount = 1;
@@ -90,19 +98,22 @@ namespace dxvk {
     if (!m_owned.load(std::memory_order_acquire))
       return DXGI_ERROR_INVALID_CALL;
 
-    VkSemaphoreSignalInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO };
-    info.semaphore = m_fence->handle();
-    info.value = m_fenceValue + 1;
+    // D3D11 has already waited for all GPU use of the image before release.
+    if (m_fence) {
+      VkSemaphoreSignalInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO };
+      info.semaphore = m_fence->handle();
+      info.value = m_fenceValue + 1;
 
-    if (m_vkd->vkSignalSemaphore(m_vkd->device(), &info)) {
-      Logger::warn("D3D11DXGIKeyedMutex::ReleaseSync: Failed to signal semaphore");
-      return DXGI_ERROR_INVALID_CALL;
+      if (m_vkd->vkSignalSemaphore(m_vkd->device(), &info)) {
+        Logger::warn("D3D11DXGIKeyedMutex::ReleaseSync: Failed to signal semaphore");
+        return DXGI_ERROR_INVALID_CALL;
+      }
     }
 
     D3DKMT_RELEASEKEYEDMUTEX release = { };
     release.hKeyedMutex = m_kmtLocal;
     release.Key = key;
-    release.FenceValue = m_fenceValue + 1;
+    release.FenceValue = m_fence ? m_fenceValue + 1 : 0;
 
     if (D3DKMTReleaseKeyedMutex(&release)) {
       Logger::warn("D3D11DXGIKeyedMutex::ReleaseSync: Failed to release mutex.");
