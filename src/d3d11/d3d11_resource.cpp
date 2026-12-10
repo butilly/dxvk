@@ -324,8 +324,9 @@ namespace dxvk {
     D3DKMT_HANDLE local = texture->GetImage()->storage()->kmtLocal();
     auto keyedMutex = texture->GetImage()->getKeyedMutex();
     if (keyedMutex) {
-      D3DKMT_HANDLE handles[] = {local, keyedMutex->kmtLocal(), keyedMutex->getSyncObject()->kmtLocal()};
-      if (!D3DKMTShareObjects(3, handles, &attr, dwAccess, pHandle))
+      auto fence = keyedMutex->getSyncObject();
+      D3DKMT_HANDLE handles[] = {local, keyedMutex->kmtLocal(), fence ? fence->kmtLocal() : 0u};
+      if (!D3DKMTShareObjects(handles[2] ? 3 : 2, handles, &attr, dwAccess, pHandle))
         return S_OK;
     } else if (!D3DKMTShareObjects(1, &local, &attr, dwAccess, pHandle)) {
       return S_OK;
