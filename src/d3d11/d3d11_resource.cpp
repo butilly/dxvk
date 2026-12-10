@@ -324,6 +324,8 @@ namespace dxvk {
     D3DKMT_HANDLE local = texture->GetImage()->storage()->kmtLocal();
     auto keyedMutex = texture->GetImage()->getKeyedMutex();
     if (keyedMutex) {
+      if (!keyedMutex->getSyncObject())
+        return DXGI_ERROR_UNSUPPORTED;
       D3DKMT_HANDLE handles[] = {local, keyedMutex->kmtLocal(), keyedMutex->getSyncObject()->kmtLocal()};
       if (!D3DKMTShareObjects(3, handles, &attr, dwAccess, pHandle))
         return S_OK;
