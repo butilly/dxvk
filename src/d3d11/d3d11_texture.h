@@ -596,7 +596,8 @@ namespace dxvk {
     
     BOOL CheckImageSupport(
       const DxvkImageCreateInfo*  pImageInfo,
-            VkImageTiling         Tiling) const;
+            VkImageTiling         Tiling,
+            bool                  requireSharing = false) const;
     
     BOOL CheckFormatFeatureSupport(
             VkFormat              Format,
