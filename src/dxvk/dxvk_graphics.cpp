@@ -1,5 +1,6 @@
 #include <iomanip>
 
+#include "../util/util_env.h"
 #include "../util/util_time.h"
 
 #include "dxvk_device.h"
@@ -1512,6 +1513,18 @@ namespace dxvk {
     VkResult vr = vk->vkCreateGraphicsPipelines(vk->device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
 
     if (vr != VK_SUCCESS) {
+      if (vr == VK_ERROR_UNKNOWN && env::getExeName() == "PUKEY_GODDESS_SHOT_TRICK-Win64-Shipping.exe") {
+        if (flags.flags)
+          flags.flags |= VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT;
+        else
+          info.flags |= VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT;
+
+        vr = vk->vkCreateGraphicsPipelines(vk->device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
+        Logger::info(str::format("DXVK: Pipeline retry without optimization returned ", vr));
+        if (vr == VK_SUCCESS)
+          return std::make_pair(vr, pipeline);
+      }
+
       Logger::err(str::format("DxvkGraphicsPipeline: Failed to compile pipeline: ", vr));
       return std::make_pair(vr, VK_NULL_HANDLE);
     }
