@@ -17,6 +17,9 @@ namespace dxvk {
     m_fence = device->createFence(fenceInfo);
     if (!m_fence)
       throw DxvkError("DxvkKeyedMutex: Failed to create fence");
+    // A private timeline cannot receive signals from the importing device.
+    if (!(ntShared ? m_fence->kmtLocal() : m_fence->kmtGlobal()))
+      m_fence = nullptr;
 
     D3DKMT_CREATEKEYEDMUTEX2 create = { };
     create.Flags.NtSecuritySharing = ntShared;
@@ -39,7 +42,7 @@ namespace dxvk {
     m_kmtLocal(kmtLocal),
     m_kmtGlobal(kmtGlobal) {
     if (!fence)
-      Logger::err("DxvkKeyedMutex::DxvkKeyedMutex: No fence provided");
+      Logger::info("DxvkKeyedMutex: Using synchronous keyed handoff without a shared fence");
   }
 
     
@@ -69,15 +72,17 @@ namespace dxvk {
     if (status)
       return DXGI_ERROR_INVALID_CALL;
 
-    VkSemaphore semaphore = m_fence->handle();
-    VkSemaphoreWaitInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO };
-    info.semaphoreCount = 1;
-    info.pSemaphores = &semaphore;
-    info.pValues = &acquire.FenceValue;
+    if (m_fence) {
+      VkSemaphore semaphore = m_fence->handle();
+      VkSemaphoreWaitInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO };
+      info.semaphoreCount = 1;
+      info.pSemaphores = &semaphore;
+      info.pValues = &acquire.FenceValue;
 
-    if (m_vkd->vkWaitSemaphores(m_vkd->device(), &info, -1)) {
-      Logger::warn("DxvkKeyedMutex::AcquireSync: Failed to wait semaphore");
-      return DXGI_ERROR_INVALID_CALL;
+      if (m_vkd->vkWaitSemaphores(m_vkd->device(), &info, -1)) {
+        Logger::warn("DxvkKeyedMutex::AcquireSync: Failed to wait semaphore");
+        return DXGI_ERROR_INVALID_CALL;
+      }
     }
 
     m_fenceValue = acquire.FenceValue;
@@ -90,13 +95,16 @@ namespace dxvk {
     if (!m_owned.load(std::memory_order_acquire))
       return DXGI_ERROR_INVALID_CALL;
 
-    VkSemaphoreSignalInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO };
-    info.semaphore = m_fence->handle();
-    info.value = m_fenceValue + 1;
+    // D3D11 waits for image access to finish before releasing the key.
+    if (m_fence) {
+      VkSemaphoreSignalInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO };
+      info.semaphore = m_fence->handle();
+      info.value = m_fenceValue + 1;
 
-    if (m_vkd->vkSignalSemaphore(m_vkd->device(), &info)) {
-      Logger::warn("D3D11DXGIKeyedMutex::ReleaseSync: Failed to signal semaphore");
-      return DXGI_ERROR_INVALID_CALL;
+      if (m_vkd->vkSignalSemaphore(m_vkd->device(), &info)) {
+        Logger::warn("D3D11DXGIKeyedMutex::ReleaseSync: Failed to signal semaphore");
+        return DXGI_ERROR_INVALID_CALL;
+      }
     }
 
     D3DKMT_RELEASEKEYEDMUTEX release = { };
