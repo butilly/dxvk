@@ -1490,6 +1490,11 @@ namespace dxvk {
 
         Rc<DxvkKeyedMutex> mutex;
         if (d3dkmt.dxgi.keyed_mutex) {
+          if (!fence) {
+            Logger::warn("D3D11: Cannot open keyed texture without a shared fence");
+            return DXGI_ERROR_UNSUPPORTED;
+          }
+
           D3DKMT_OPENKEYEDMUTEX openMutex = { };
           openMutex.hSharedHandle = d3dkmt.dxgi.mutex_handle;
 
