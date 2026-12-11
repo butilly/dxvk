@@ -1490,11 +1490,15 @@ namespace dxvk {
 
         Rc<DxvkKeyedMutex> mutex;
         if (d3dkmt.dxgi.keyed_mutex) {
+          if (!fence || !fence->kmtGlobal())
+            return DXGI_ERROR_UNSUPPORTED;
+
           D3DKMT_OPENKEYEDMUTEX openMutex = { };
           openMutex.hSharedHandle = d3dkmt.dxgi.mutex_handle;
 
           if (D3DKMTOpenKeyedMutex(&openMutex)) {
             Logger::warn(str::format("D3D11Device::OpenSharedResource: Failed to open keyed mutex: ", d3dkmt.dxgi.keyed_mutex));
+            return DXGI_ERROR_INVALID_CALL;
           } else {
             mutex = new DxvkKeyedMutex(m_dxvkDevice, std::move(fence), openMutex.hKeyedMutex, openMutex.hSharedHandle);
           }

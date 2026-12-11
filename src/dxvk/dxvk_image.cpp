@@ -17,6 +17,8 @@ namespace dxvk {
     m_fence = device->createFence(fenceInfo);
     if (!m_fence)
       throw DxvkError("DxvkKeyedMutex: Failed to create fence");
+    if (!ntShared && !m_fence->kmtGlobal())
+      throw DxvkError("DxvkKeyedMutex: Cannot export legacy shared fence");
 
     D3DKMT_CREATEKEYEDMUTEX2 create = { };
     create.Flags.NtSecuritySharing = ntShared;
