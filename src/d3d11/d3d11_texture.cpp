@@ -254,6 +254,13 @@ namespace dxvk {
           m_image->setKeyedMutex(std::move(mutex));
         } catch (const DxvkError& e) {
           Logger::warn("D3D11CommonTexture: Failed to create keyed mutex");
+          // Reject the texture at creation if neither mutex implementation can use it.
+          auto device = m_device->GetDXVKDevice();
+          if (!(m_desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE)
+           && (!device->features().khrWin32KeyedMutex
+            || !device->vkd()->wine_vkAcquireKeyedMutex
+            || !device->vkd()->wine_vkReleaseKeyedMutex))
+            throw;
         }
       }
 
