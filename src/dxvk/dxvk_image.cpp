@@ -60,8 +60,8 @@ namespace dxvk {
     D3DKMT_ACQUIREKEYEDMUTEX acquire = { };
     acquire.hKeyedMutex = m_kmtLocal;
     acquire.Key = key;
-    acquire.pTimeout = &timeout;
-    timeout.QuadPart = milliseconds * -10000;
+    acquire.pTimeout = milliseconds == UINT32_MAX ? nullptr : &timeout;
+    timeout.QuadPart = -10000LL * milliseconds;
 
     NTSTATUS status = D3DKMTAcquireKeyedMutex(&acquire);
     if (status == STATUS_TIMEOUT)

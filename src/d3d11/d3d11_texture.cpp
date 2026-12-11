@@ -249,12 +249,11 @@ namespace dxvk {
 
     if (imageInfo.sharing.mode == DxvkSharedHandleMode::Export) {
       if (m_desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX) {
-        try {
-          Rc<DxvkKeyedMutex> mutex = new DxvkKeyedMutex(m_device->GetDXVKDevice(), 0, !!(m_desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE));
-          m_image->setKeyedMutex(std::move(mutex));
-        } catch (const DxvkError& e) {
-          Logger::warn("D3D11CommonTexture: Failed to create keyed mutex");
-        }
+        const bool ntShared = (m_desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE) != 0;
+        Rc<DxvkKeyedMutex> mutex = new DxvkKeyedMutex(m_device->GetDXVKDevice(), 0, ntShared);
+        if (!ntShared && !mutex->getSyncObject()->kmtGlobal())
+          throw DxvkError("D3D11: Cannot export keyed texture without a shared fence");
+        m_image->setKeyedMutex(std::move(mutex));
       }
 
       ExportImageInfo();
