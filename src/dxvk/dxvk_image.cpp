@@ -124,8 +124,6 @@ namespace dxvk {
     m_properties    (memFlags),
     m_shaderStages  (util::shaderStages(createInfo.stages)),
     m_info          (createInfo) {
-    m_allocator->registerResource(this);
-
     copyFormatList(createInfo.viewFormatCount, createInfo.viewFormats);
     m_unifiedLayoutAvailable = device->features().khrUnifiedImageLayouts.unifiedImageLayouts;
 
@@ -157,7 +155,13 @@ namespace dxvk {
     m_globalLayout = (m_info.sharing.mode != DxvkSharedHandleMode::Import)
       ? m_info.initialLayout : m_info.layout;
 
-    assignStorage(allocateStorage());
+    auto storage = allocateStorage();
+    if (!storage)
+      throw DxvkError(str::format("DxvkImage: Failed to allocate image storage for format ",
+        m_info.format, ", extent ", m_info.extent.width, "x", m_info.extent.height, "x", m_info.extent.depth));
+
+    assignStorage(std::move(storage));
+    m_allocator->registerResource(this);
   }
 
 
