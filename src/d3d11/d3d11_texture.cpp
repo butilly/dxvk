@@ -170,13 +170,39 @@ namespace dxvk {
 
       // Some drivers reject extended usage even when the base format supports
       // all requested usages. Keep mutable plane views and normal tiling first.
-      if (m_desc.Format == DXGI_FORMAT_NV12 && !m_desc.BindFlags && !m_desc.MiscFlags
-       && !imageInfo.shared && !m_11on12.Resource
+      bool keyed = m_desc.MiscFlags == D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+      if (m_desc.Format == DXGI_FORMAT_NV12 && !m_desc.BindFlags
+       && ((!m_desc.MiscFlags && !imageInfo.shared) || keyed) && !m_11on12.Resource
        && !CheckImageSupport(&imageInfo, VK_IMAGE_TILING_LINEAR)) {
         auto candidate = imageInfo;
         candidate.flags &= ~VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;
         for (auto tiling : { VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_TILING_LINEAR }) {
           if (CheckImageSupport(&candidate, tiling)) {
+            if (keyed) {
+              auto device = pDevice->GetDXVKDevice();
+              if (!device->features().khrExternalMemoryWin32)
+                continue;
+
+              DxvkFormatQuery query = { };
+              query.format = candidate.format;
+              query.type = candidate.type;
+              query.tiling = tiling;
+              query.usage = candidate.usage;
+              query.flags = candidate.flags;
+              query.handleType = candidate.sharing.type;
+              auto limits = device->getFormatLimits(query);
+              auto required = candidate.sharing.mode == DxvkSharedHandleMode::Export
+                ? VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT : VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT;
+              if (!limits || !(limits->externalFeatures & required)
+               || candidate.extent.width > limits->maxExtent.width
+               || candidate.extent.height > limits->maxExtent.height
+               || candidate.extent.depth > limits->maxExtent.depth
+               || candidate.numLayers > limits->maxArrayLayers
+               || candidate.mipLevels > limits->maxMipLevels
+               || !(candidate.sampleCount & limits->sampleCounts))
+                continue;
+            }
+
             imageInfo.flags = candidate.flags;
             imageInfo.tiling = tiling;
             break;
