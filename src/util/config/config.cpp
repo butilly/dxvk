@@ -281,6 +281,10 @@ namespace dxvk {
     { R"(\\cm3\.exe$)", {{
       { "dxgi.customDeviceDesc",     "DXVK Device" },
     }} },
+    /* Let the video player retry when its shared NV12 surface is unusable. */
+    { R"(\\PUKEY_GODDESS_SHOT_TRICK-Win64-Shipping\.exe$)", {{
+      { "d3d11.requireSharedNv12Handle", "True" },
+    }} },
     /* World of Final Fantasy: Broken and useless use     *
      * of 4x MSAA throughout the renderer. Water doesn't  *
      * render if the GPU name contains "Radeon", clearly  *

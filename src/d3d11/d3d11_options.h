@@ -78,6 +78,9 @@ namespace dxvk {
     /// performs the required shader and resolve fixups.
     bool disableMsaa = false;
 
+    /// Report creation failure for keyed NV12 textures that cannot be shared.
+    bool requireSharedNv12Handle = false;
+
     /// Dynamic resources with the given bind flags will be allocated
     /// in cached system memory. Enabled automatically when recording
     /// an api trace.

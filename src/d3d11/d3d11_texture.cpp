@@ -805,6 +805,10 @@ namespace dxvk {
     else
       hSharedHandle = openKmtHandle( m_image->sharedHandle() );
 
+    if (hSharedHandle == INVALID_HANDLE_VALUE && desc.dxgi.keyed_mutex && !desc.dxgi.nt_shared
+     && m_desc.Format == DXGI_FORMAT_NV12 && m_device->GetOptions()->requireSharedNv12Handle)
+      throw DxvkError("D3D11: Rejecting keyed NV12 texture: neither sharing path supplied a usable handle");
+
     DxvkSharedTextureMetadata metadata;
 
     metadata.Width          = m_desc.Width;
