@@ -237,6 +237,21 @@ namespace dxvk {
     if (FAILED(hr))
       return hr;
     
+    // A legacy keyed texture is only shareable if its timeline fence is too.
+    if ((desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX)
+     && !(desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE)) {
+      auto adapter = m_dxvkDevice->adapter();
+      VkSemaphoreTypeCreateInfo timeline = { VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO };
+      timeline.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+      VkPhysicalDeviceExternalSemaphoreInfo query = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_SEMAPHORE_INFO, &timeline };
+      query.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT;
+      VkExternalSemaphoreProperties props = { VK_STRUCTURE_TYPE_EXTERNAL_SEMAPHORE_PROPERTIES };
+      adapter->vki()->vkGetPhysicalDeviceExternalSemaphoreProperties(adapter->handle(), &query, &props);
+      constexpr auto required = VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT | VK_EXTERNAL_SEMAPHORE_FEATURE_IMPORTABLE_BIT;
+      if ((props.externalSemaphoreFeatures & required) != required)
+        return DXGI_ERROR_UNSUPPORTED;
+    }
+
     if (!ppTexture2D)
       return S_FALSE;
     
@@ -1490,6 +1505,9 @@ namespace dxvk {
 
         Rc<DxvkKeyedMutex> mutex;
         if (d3dkmt.dxgi.keyed_mutex) {
+          if (!fence)
+            return DXGI_ERROR_UNSUPPORTED;
+
           D3DKMT_OPENKEYEDMUTEX openMutex = { };
           openMutex.hSharedHandle = d3dkmt.dxgi.mutex_handle;
 
@@ -1595,6 +1613,13 @@ namespace dxvk {
 
         Rc<DxvkKeyedMutex> mutex;
         if (open.hKeyedMutex) {
+          if (!fence) {
+            D3DKMT_DESTROYKEYEDMUTEX destroyMutex = { };
+            destroyMutex.hKeyedMutex = open.hKeyedMutex;
+            D3DKMTDestroyKeyedMutex(&destroyMutex);
+            return DXGI_ERROR_UNSUPPORTED;
+          }
+
           mutex = new DxvkKeyedMutex(m_dxvkDevice, std::move(fence), open.hKeyedMutex, 0);
         }
 
