@@ -22,7 +22,8 @@ namespace dxvk {
     } shared_resource_open = {0};
     shared_resource_open.kmt_handle = reinterpret_cast<uintptr_t>(kmt_handle);
 
-    bool succeed = ::DeviceIoControl(handle, IOCTL_SHARED_GPU_RESOURCE_OPEN, &shared_resource_open, sizeof(shared_resource_open), NULL, 0, NULL, NULL);
+    DWORD bytesReturned = 0;
+    bool succeed = ::DeviceIoControl(handle, IOCTL_SHARED_GPU_RESOURCE_OPEN, &shared_resource_open, sizeof(shared_resource_open), NULL, 0, &bytesReturned, NULL);
     if (!succeed) {
       ::CloseHandle(handle);
       return INVALID_HANDLE_VALUE;
