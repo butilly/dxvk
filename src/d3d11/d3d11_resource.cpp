@@ -92,9 +92,10 @@ namespace dxvk {
 
     if (!m_device->GetDXVKDevice()->features().khrWin32KeyedMutex
         || m_device->GetDXVKDevice()->vkd()->wine_vkAcquireKeyedMutex == nullptr) {
-      if (!m_warned) {
-        m_warned = true;
-        Logger::err("D3D11DXGIKeyedMutex::AcquireSync: Not supported");
+      auto acquire = m_unsupportedAcquires.fetch_add(1, std::memory_order_relaxed);
+      if (acquire < 2) {
+        Logger::warn(str::format("D3D11: Unsupported acquire ", acquire + 1,
+          " for texture ", texture, ", key ", Key, ", timeout ", dwMilliseconds));
       }
       return S_OK;
     }
