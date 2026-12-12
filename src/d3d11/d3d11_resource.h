@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 #include "d3d11_include.h"
 
 namespace dxvk {
@@ -76,7 +78,7 @@ namespace dxvk {
 
     ID3D11Resource* m_resource;
     D3D11Device* m_device;
-    bool m_warned = false;
+    std::atomic<uint64_t> m_unsupportedAcquires = { 0 };
   };
 
 
