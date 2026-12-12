@@ -1450,7 +1450,7 @@ namespace dxvk {
     if (ppResource == nullptr)
       return S_FALSE;
 
-    union d3dkmt_desc d3dkmt;
+    union d3dkmt_desc d3dkmt = { };
 
     D3DKMT_QUERYRESOURCEINFO query = { };
     query.hDevice = m_dxvkDevice->kmtLocal();
@@ -1507,8 +1507,7 @@ namespace dxvk {
         try {
           const Com<D3D11Texture2D> texture = new D3D11Texture2D(this, &desc, nullptr, hResource);
           texture->GetCommonTexture()->GetImage()->setKeyedMutex(std::move(mutex));
-          texture->QueryInterface(ReturnedInterface, ppResource);
-          return S_OK;
+          return texture->QueryInterface(ReturnedInterface, ppResource);
         }
         catch (const DxvkError& e) {
           Logger::err(e.message());
