@@ -820,7 +820,9 @@ namespace dxvk {
     metadata.TextureLayout  = m_desc.TextureLayout;
 
     if (hSharedHandle == INVALID_HANDLE_VALUE || !setSharedMetadata(hSharedHandle, &metadata, sizeof(metadata))) {
-      Logger::warn("D3D11: Failed to write shared resource info for a texture");
+      Logger::warn(str::format("D3D11: Shared texture ", this, " ", m_desc.Width, "x", m_desc.Height,
+        " format ", m_desc.Format, " misc ", m_desc.MiscFlags, " failed at ",
+        hSharedHandle == INVALID_HANDLE_VALUE ? "legacy handle acquisition" : "metadata write"));
     }
 
     if (hSharedHandle != INVALID_HANDLE_VALUE)
