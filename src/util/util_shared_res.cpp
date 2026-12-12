@@ -1,7 +1,9 @@
 #include "util_shared_res.h"
 #include "log/log.h"
+#include "util_string.h"
 
 #ifdef _WIN32
+#include <atomic>
 #include <winioctl.h>
 #endif
 
@@ -12,8 +14,13 @@ namespace dxvk {
 
   HANDLE openKmtHandle(HANDLE kmt_handle) {
     HANDLE handle = ::CreateFileA("\\\\.\\SharedGpuResource", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (handle == INVALID_HANDLE_VALUE)
+    if (handle == INVALID_HANDLE_VALUE) {
+      DWORD error = ::GetLastError();
+      static std::atomic_flag logged = ATOMIC_FLAG_INIT;
+      if (!logged.test_and_set())
+        Logger::warn(str::format("openKmtHandle: SharedGpuResource device open failed: ", error));
       return handle;
+    }
 
     struct
     {
@@ -22,8 +29,13 @@ namespace dxvk {
     } shared_resource_open = {0};
     shared_resource_open.kmt_handle = reinterpret_cast<uintptr_t>(kmt_handle);
 
-    bool succeed = ::DeviceIoControl(handle, IOCTL_SHARED_GPU_RESOURCE_OPEN, &shared_resource_open, sizeof(shared_resource_open), NULL, 0, NULL, NULL);
+    DWORD bytesReturned = 0;
+    bool succeed = ::DeviceIoControl(handle, IOCTL_SHARED_GPU_RESOURCE_OPEN, &shared_resource_open, sizeof(shared_resource_open), NULL, 0, &bytesReturned, NULL);
     if (!succeed) {
+      DWORD error = ::GetLastError();
+      static std::atomic_flag logged = ATOMIC_FLAG_INIT;
+      if (!logged.test_and_set())
+        Logger::warn(str::format("openKmtHandle: SharedGpuResource OPEN failed for ", kmt_handle, ": ", error));
       ::CloseHandle(handle);
       return INVALID_HANDLE_VALUE;
     }
