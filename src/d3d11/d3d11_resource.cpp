@@ -85,8 +85,13 @@ namespace dxvk {
     Rc<DxvkDevice> dxvkDevice = m_device->GetDXVKDevice();
 
     auto keyedMutex = texture->GetImage()->getKeyedMutex();
-    if (keyedMutex)
-      return keyedMutex->AcquireSync(Key, dwMilliseconds);
+    if (keyedMutex) {
+      HRESULT hr = keyedMutex->AcquireSync(Key, dwMilliseconds);
+      auto& logged = hr == S_OK ? m_loggedAcquire : m_loggedAcquireFailure;
+      if (!logged.exchange(true))
+        Logger::info(str::format("Shared texture acquire: ", texture, " key ", Key, " HRESULT ", int32_t(hr)));
+      return hr;
+    }
 
     /* try legacy Proton shared resource implementation */
 
@@ -101,6 +106,10 @@ namespace dxvk {
 
     VkResult vr = dxvkDevice->vkd()->wine_vkAcquireKeyedMutex(
       dxvkDevice->handle(), texture->GetImage()->getMemoryInfo().memory, Key, dwMilliseconds);
+
+    auto& logged = vr == VK_SUCCESS ? m_loggedAcquire : m_loggedAcquireFailure;
+    if (!logged.exchange(true))
+      Logger::info(str::format("Shared texture legacy acquire: ", texture, " key ", Key, " VkResult ", int32_t(vr)));
 
     switch (vr) {
       case VK_SUCCESS: return S_OK;

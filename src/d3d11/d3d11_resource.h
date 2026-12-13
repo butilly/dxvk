@@ -1,3 +1,5 @@
+#include <atomic>
+
 #pragma once
 
 #include "d3d11_include.h"
@@ -77,6 +79,8 @@ namespace dxvk {
     ID3D11Resource* m_resource;
     D3D11Device* m_device;
     bool m_warned = false;
+    std::atomic<bool> m_loggedAcquire{false};
+    std::atomic<bool> m_loggedAcquireFailure{false};
   };
 
 
