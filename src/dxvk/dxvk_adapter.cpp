@@ -176,6 +176,19 @@ namespace dxvk {
 
     VkResult vr = vk->vkGetPhysicalDeviceImageFormatProperties2(m_handle, &info, &properties);
 
+    if (info.format == VK_FORMAT_G8_B8R8_2PLANE_420_UNORM) {
+      Logger::info(str::format("DXVK: NV12 query: tiling=", int(info.tiling),
+        " usage=", info.usage, " flags=", info.flags, " handle=", uint32_t(query.handleType),
+        " result=", int(vr)));
+      if (vr == VK_SUCCESS) {
+        const auto& limits = properties.imageFormatProperties;
+        Logger::info(str::format("DXVK: NV12 limits: extent=", limits.maxExtent.width,
+          "x", limits.maxExtent.height, "x", limits.maxExtent.depth,
+          " levels=", limits.maxMipLevels, " layers=", limits.maxArrayLayers,
+          " samples=", limits.sampleCounts));
+      }
+    }
+
     if (vr != VK_SUCCESS)
       return std::nullopt;
 
