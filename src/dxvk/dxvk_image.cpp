@@ -628,8 +628,12 @@ namespace dxvk {
 
     auto limits = device->getFormatLimits(formatQuery);
 
-    if (!limits)
+    if (!limits) {
+      Logger::warn(str::format("Shared image format query unsupported: format=", formatQuery.format,
+        " usage=", formatQuery.usage, " tiling=", formatQuery.tiling, " flags=", formatQuery.flags,
+        " handleType=", formatQuery.handleType));
       return false;
+    }
 
     VkExternalMemoryFeatureFlagBits requiredFeature = sharingInfo.mode == DxvkSharedHandleMode::Export
       ? VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT
