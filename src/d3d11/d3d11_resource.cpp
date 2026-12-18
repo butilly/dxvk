@@ -224,8 +224,12 @@ namespace dxvk {
           HANDLE*                 pSharedHandle) {
     auto texture = GetCommonTexture(m_resource);
     if (texture == nullptr || pSharedHandle == nullptr ||
-        (texture->Desc()->MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE))
+        (texture->Desc()->MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE)) {
+      static const bool logged = (Logger::warn(str::format("GetSharedHandle: rejected arguments; texture=", texture != nullptr,
+        " output=", pSharedHandle != nullptr, " miscFlags=", texture ? texture->Desc()->MiscFlags : 0u)), true);
+      (void)logged;
       return E_INVALIDARG;
+    }
 
     if (!(texture->Desc()->MiscFlags & (D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX))) {
       *pSharedHandle = NULL;
@@ -242,8 +246,12 @@ namespace dxvk {
 
     HANDLE kmtHandle = texture->GetImage()->sharedHandle();
 
-    if (kmtHandle == INVALID_HANDLE_VALUE)
+    if (kmtHandle == INVALID_HANDLE_VALUE) {
+      static const bool logged = (Logger::warn(str::format("GetSharedHandle: no KMT global or legacy handle; format=",
+        texture->Desc()->Format, " miscFlags=", texture->Desc()->MiscFlags)), true);
+      (void)logged;
       return E_INVALIDARG;
+    }
 
     *pSharedHandle = kmtHandle;
     return S_OK;
