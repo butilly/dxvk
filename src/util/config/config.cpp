@@ -437,6 +437,10 @@ namespace dxvk {
       { "d3d9.maxFrameRate",                  "-1" },
       { "dxgi.maxFrameRate",                  "-1" },
     }} },
+    /* Protect the immediate context while video textures change owners. */
+    { R"(\\PUKEY_GODDESS_SHOT_TRICK-Win64-Shipping\.exe$)", {{
+      { "d3d11.enableContextLock",          "True" },
+    }} },
     /* EDF6 - possible race condition?            */
     { R"(\\EDF6\.exe$)", {{
       { "d3d11.enableContextLock",          "True" },
