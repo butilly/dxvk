@@ -1507,8 +1507,9 @@ namespace dxvk {
         try {
           const Com<D3D11Texture2D> texture = new D3D11Texture2D(this, &desc, nullptr, hResource);
           texture->GetCommonTexture()->GetImage()->setKeyedMutex(std::move(mutex));
-          texture->QueryInterface(ReturnedInterface, ppResource);
-          return S_OK;
+          HRESULT hr = texture->QueryInterface(ReturnedInterface, ppResource);
+          Logger::info(str::format("D3D11Device::OpenSharedResource: KMT import ", hResource, " interface result: ", hr));
+          return hr;
         }
         catch (const DxvkError& e) {
           Logger::err(e.message());
