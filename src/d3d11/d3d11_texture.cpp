@@ -819,12 +819,18 @@ namespace dxvk {
     metadata.MiscFlags      = m_desc.MiscFlags;
     metadata.TextureLayout  = m_desc.TextureLayout;
 
-    if (hSharedHandle == INVALID_HANDLE_VALUE || !setSharedMetadata(hSharedHandle, &metadata, sizeof(metadata))) {
-      Logger::warn("D3D11: Failed to write shared resource info for a texture");
-    }
+    const bool exported = hSharedHandle != INVALID_HANDLE_VALUE
+                       && setSharedMetadata(hSharedHandle, &metadata, sizeof(metadata));
 
     if (hSharedHandle != INVALID_HANDLE_VALUE)
       CloseHandle(hSharedHandle);
+
+    if (!exported) {
+      if (m_desc.Format == DXGI_FORMAT_NV12 && desc.dxgi.keyed_mutex && !desc.dxgi.nt_shared)
+        throw DxvkError("D3D11: Cannot export keyed NV12 texture metadata");
+
+      Logger::warn("D3D11: Failed to write shared resource info for a texture");
+    }
   }
   
   
