@@ -1,8 +1,13 @@
 #include "dxvk_image.h"
 
 #include "dxvk_device.h"
+#include "../util/util_env.h"
 
 namespace dxvk {
+  static bool useHostKeyedSync() {
+    static const bool enabled = env::getExeName() == "PUKEY_GODDESS_SHOT_TRICK-Win64-Shipping.exe";
+    return enabled;
+  }
   
   DxvkKeyedMutex::DxvkKeyedMutex(
       const Rc<DxvkDevice>& device,
@@ -17,6 +22,11 @@ namespace dxvk {
     m_fence = device->createFence(fenceInfo);
     if (!m_fence)
       throw DxvkError("DxvkKeyedMutex: Failed to create fence");
+
+    // D3D11 waits for GPU completion before releasing the KMT mutex.
+    // A private timeline cannot convey completion to the importing device.
+    if (!ntShared && !m_fence->kmtGlobal() && useHostKeyedSync())
+      m_fence = nullptr;
 
     D3DKMT_CREATEKEYEDMUTEX2 create = { };
     create.Flags.NtSecuritySharing = ntShared;
@@ -38,7 +48,13 @@ namespace dxvk {
     m_fence(fence),
     m_kmtLocal(kmtLocal),
     m_kmtGlobal(kmtGlobal) {
-    if (!fence)
+    if (!fence && kmtGlobal && useHostKeyedSync()) {
+      static const bool logged = [] {
+        Logger::info("SharedTexture using KMT ownership without a shared fence");
+        return true;
+      }();
+      (void)logged;
+    } else if (!fence)
       Logger::err("DxvkKeyedMutex::DxvkKeyedMutex: No fence provided");
   }
 
@@ -53,6 +69,8 @@ namespace dxvk {
 
 
   HRESULT DxvkKeyedMutex::AcquireSync(UINT64 key, DWORD  milliseconds) {
+    if (!m_fence && (!m_kmtGlobal || !useHostKeyedSync()))
+      return DXGI_ERROR_INVALID_CALL;
     if (m_owned.load(std::memory_order_acquire))
       return DXGI_ERROR_INVALID_CALL;
 
@@ -68,6 +86,12 @@ namespace dxvk {
       return WAIT_TIMEOUT;
     if (status)
       return DXGI_ERROR_INVALID_CALL;
+
+    if (!m_fence) {
+      m_fenceValue = acquire.FenceValue;
+      m_owned.store(true, std::memory_order_release);
+      return S_OK;
+    }
 
     VkSemaphore semaphore = m_fence->handle();
     VkSemaphoreWaitInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO };
@@ -90,13 +114,15 @@ namespace dxvk {
     if (!m_owned.load(std::memory_order_acquire))
       return DXGI_ERROR_INVALID_CALL;
 
-    VkSemaphoreSignalInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO };
-    info.semaphore = m_fence->handle();
-    info.value = m_fenceValue + 1;
+    if (m_fence) {
+      VkSemaphoreSignalInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO };
+      info.semaphore = m_fence->handle();
+      info.value = m_fenceValue + 1;
 
-    if (m_vkd->vkSignalSemaphore(m_vkd->device(), &info)) {
-      Logger::warn("D3D11DXGIKeyedMutex::ReleaseSync: Failed to signal semaphore");
-      return DXGI_ERROR_INVALID_CALL;
+      if (m_vkd->vkSignalSemaphore(m_vkd->device(), &info)) {
+        Logger::warn("D3D11DXGIKeyedMutex::ReleaseSync: Failed to signal semaphore");
+        return DXGI_ERROR_INVALID_CALL;
+      }
     }
 
     D3DKMT_RELEASEKEYEDMUTEX release = { };

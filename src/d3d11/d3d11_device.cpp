@@ -22,6 +22,7 @@
 #include "d3d11_interop.h"
 #include "d3d11_query.h"
 #include "d3d11_resource.h"
+#include "d3d11_shared_timing.h"
 #include "d3d11_sampler.h"
 #include "d3d11_shader.h"
 #include "d3d11_state_object.h"
@@ -1442,6 +1443,8 @@ namespace dxvk {
           void**      ppResource) {
     InitReturnPtr(ppResource);
 
+    static thread_local SharedTextureTiming timing{"open"};
+    SharedTextureTiming::Scope timer(timing);
     if (!(reinterpret_cast<uintptr_t>(hResource) & 0xc0000000)) {
       Logger::warn("D3D11Device::OpenSharedResource: Invalid shared handle type");
       return E_INVALIDARG;
