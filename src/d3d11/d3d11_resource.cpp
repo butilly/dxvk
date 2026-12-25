@@ -3,6 +3,7 @@
 #include "d3d11_resource.h"
 #include "d3d11_context_imm.h"
 #include "d3d11_device.h"
+#include "d3d11_shared_timing.h"
 
 #include "../util/util_win32_compat.h"
 #include "../util/util_shared_res.h"
@@ -81,6 +82,8 @@ namespace dxvk {
   HRESULT STDMETHODCALLTYPE D3D11DXGIKeyedMutex::AcquireSync(
           UINT64                  Key,
           DWORD                   dwMilliseconds) {
+    static thread_local SharedTextureTiming timing{"acquire"};
+    SharedTextureTiming::Scope timer(timing);
     D3D11CommonTexture* texture = GetCommonTexture(m_resource);
     Rc<DxvkDevice> dxvkDevice = m_device->GetDXVKDevice();
 
@@ -123,12 +126,17 @@ namespace dxvk {
         Logger::warn("D3D11DXGIKeyedMutex::ReleaseSync: Called without context locking enabled.");
 
       D3D10DeviceLock lock = context->LockContext();
+      static thread_local SharedTextureTiming wait{"wait-for-resource"};
+      SharedTextureTiming::Scope timer(wait);
       context->WaitForResource(*texture->GetImage(), DxvkCsThread::SynchronizeAll, D3D11_MAP_READ_WRITE, 0);
     }
 
     auto keyedMutex = texture->GetImage()->getKeyedMutex();
-    if (keyedMutex)
+    if (keyedMutex) {
+      static thread_local SharedTextureTiming timing{"release"};
+      SharedTextureTiming::Scope timer(timing);
       return keyedMutex->ReleaseSync(Key);
+    }
 
     /* try legacy Proton shared resource implementation */
 
