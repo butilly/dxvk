@@ -4,6 +4,8 @@
 #include "d3d11_texture.h"
 
 #include "../util/util_shared_res.h"
+#include "../util/util_env.h"
+#include <unordered_map>
 #include "../util/util_win32_compat.h"
 
 namespace dxvk {
@@ -262,8 +264,25 @@ namespace dxvk {
   }
   
   
+  // Unity's video and render devices share a process. Keep only the
+  // descriptor here, leaving the actual memory import to Vulkan.
+  static dxvk::mutex localShareLock;
+  static std::unordered_map<HANDLE, DxvkSharedTextureMetadata> localShares;
+
+  bool D3D11CommonTexture::LookupLocalMetadata(HANDLE handle, DxvkSharedTextureMetadata* metadata) {
+    std::lock_guard lock(localShareLock);
+    auto entry = localShares.find(handle);
+    if (entry == localShares.end())
+      return false;
+    *metadata = entry->second;
+    return true;
+  }
+
   D3D11CommonTexture::~D3D11CommonTexture() {
-    
+    if (m_localShare) {
+      std::lock_guard lock(localShareLock);
+      localShares.erase(m_localShare);
+    }
   }
   
   
@@ -798,12 +817,8 @@ namespace dxvk {
 
     /* try the legacy Proton shared resource implementation */
 
-    HANDLE hSharedHandle;
-
-    if (m_desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_NTHANDLE)
-      hSharedHandle = m_image->sharedHandle();
-    else
-      hSharedHandle = openKmtHandle( m_image->sharedHandle() );
+    HANDLE shared = m_image->sharedHandle();
+    HANDLE hSharedHandle = desc.dxgi.nt_shared ? shared : openKmtHandle(shared);
 
     DxvkSharedTextureMetadata metadata;
 
@@ -820,7 +835,20 @@ namespace dxvk {
     metadata.TextureLayout  = m_desc.TextureLayout;
 
     if (hSharedHandle == INVALID_HANDLE_VALUE || !setSharedMetadata(hSharedHandle, &metadata, sizeof(metadata))) {
-      Logger::warn("D3D11: Failed to write shared resource info for a texture");
+      if (!desc.dxgi.nt_shared && !desc.dxgi.keyed_mutex
+       && m_dimension == D3D11_RESOURCE_DIMENSION_TEXTURE2D
+       && shared && shared != INVALID_HANDLE_VALUE
+       && env::getExeName() == "Hollow Knight Silksong.exe") {
+        auto global = m_image->storage()->kmtGlobal();
+        HANDLE handle = global ? reinterpret_cast<HANDLE>(global) : shared;
+        std::lock_guard lock(localShareLock);
+        if (localShares.emplace(handle, metadata).second) {
+          m_localShare = handle;
+          Logger::info(str::format("D3D11: Stored local video texture metadata for ", handle));
+        }
+      }
+      if (!m_localShare)
+        Logger::warn("D3D11: Failed to write shared resource info for a texture");
     }
 
     if (hSharedHandle != INVALID_HANDLE_VALUE)

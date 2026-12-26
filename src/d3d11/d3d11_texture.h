@@ -16,6 +16,7 @@ namespace dxvk {
   
   class D3D11Device;
   class D3D11GDISurface;
+  struct DxvkSharedTextureMetadata;
   
   /**
    * \brief Image memory mapping mode
@@ -98,6 +99,8 @@ namespace dxvk {
             HANDLE                      hSharedHandle);
     
     ~D3D11CommonTexture();
+
+    static bool LookupLocalMetadata(HANDLE handle, DxvkSharedTextureMetadata* metadata);
     
     /**
      * \brief Retrieves resource interface
@@ -587,6 +590,7 @@ namespace dxvk {
     small_vector<MappedInfo, 6>   m_mapInfo;
 
     void*                         m_mapPtr = nullptr;
+    HANDLE                        m_localShare = nullptr;
 
     void CreateMappedBuffer(
             UINT                  Subresource);
