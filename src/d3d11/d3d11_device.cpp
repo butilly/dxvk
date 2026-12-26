@@ -2574,16 +2574,20 @@ namespace dxvk {
 #ifdef _WIN32
     HANDLE ntHandle = IsKmtHandle ? openKmtHandle(hResource) : hResource;
 
-    if (ntHandle == INVALID_HANDLE_VALUE) {
+    DxvkSharedTextureMetadata metadata;
+    bool ret = ntHandle != INVALID_HANDLE_VALUE
+            && getSharedMetadata(ntHandle, &metadata, sizeof(metadata), NULL);
+
+    if (IsKmtHandle && ntHandle != INVALID_HANDLE_VALUE)
+      ::CloseHandle(ntHandle);
+
+    if (!ret && IsKmtHandle)
+      ret = D3D11CommonTexture::LookupLocalMetadata(hResource, &metadata);
+
+    if (!ret && ntHandle == INVALID_HANDLE_VALUE) {
       Logger::warn(str::format("D3D11Device::OpenSharedResourceGeneric: Handle not found: ", hResource));
       return E_INVALIDARG;
     }
-
-    DxvkSharedTextureMetadata metadata;
-    bool ret = getSharedMetadata(ntHandle, &metadata, sizeof(metadata), NULL);
-
-    if (IsKmtHandle)
-      ::CloseHandle(ntHandle);
 
     if (!ret) {
       Logger::warn("D3D11Device::OpenSharedResourceGeneric: Failed to get shared resource info for a texture");
