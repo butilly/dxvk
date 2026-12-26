@@ -4,6 +4,7 @@
 #include "d3d11_texture.h"
 
 #include "../util/util_shared_res.h"
+#include "../util/util_env.h"
 #include "../util/util_win32_compat.h"
 
 namespace dxvk {
@@ -167,6 +168,31 @@ namespace dxvk {
     // only supported with linear tiling on most GPUs
     if (!CheckImageSupport(&imageInfo, VK_IMAGE_TILING_OPTIMAL))
       imageInfo.tiling = VK_IMAGE_TILING_LINEAR;
+
+    // Arkham Origins startup texture. Keep the D3D and staging layouts at
+    // 12 bytes per texel and expand only the Vulkan image.
+    if (imageInfo.tiling == VK_IMAGE_TILING_LINEAR
+     && m_desc.Format == DXGI_FORMAT_R32G32B32_FLOAT
+     && m_desc.BindFlags == D3D11_BIND_SHADER_RESOURCE && !m_desc.MiscFlags
+     && m_desc.Width == 1536 && m_desc.Height == 1 && m_desc.Depth == 1
+     && m_desc.ArraySize == 1 && m_desc.MipLevels == 1 && m_desc.SampleDesc.Count == 1
+     && !imageInfo.shared && m_11on12.Resource == nullptr && imageInfo.type != VK_IMAGE_TYPE_3D
+     && env::getExeName() == "BatmanOrigins.exe"
+     && !CheckImageSupport(&imageInfo, VK_IMAGE_TILING_LINEAR)) {
+      auto fallback = imageInfo;
+      fallback.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+      fallback.tiling = VK_IMAGE_TILING_OPTIMAL;
+      fallback.flags &= ~VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+      fallback.viewFormatCount = 0;
+      fallback.viewFormats = nullptr;
+      fallback.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+      fallback.stages |= VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+      fallback.access |= VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+      if (CheckImageSupport(&fallback, fallback.tiling)) {
+        imageInfo = fallback;
+        Logger::info("D3D11: BatmanOrigins using RGBA32F backing for RGB32F startup texture");
+      }
+    }
     
     // Determine map mode based on our findings
     VkMemoryPropertyFlags memoryProperties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
