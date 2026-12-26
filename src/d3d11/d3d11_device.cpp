@@ -1507,8 +1507,15 @@ namespace dxvk {
         try {
           const Com<D3D11Texture2D> texture = new D3D11Texture2D(this, &desc, nullptr, hResource);
           texture->GetCommonTexture()->GetImage()->setKeyedMutex(std::move(mutex));
-          texture->QueryInterface(ReturnedInterface, ppResource);
-          return S_OK;
+          HRESULT hr = texture->QueryInterface(ReturnedInterface, ppResource);
+          if (SUCCEEDED(hr)) {
+            // Confirm the native KMT path without logging every video frame.
+            static std::atomic<bool> logged = false;
+            if (!logged.exchange(true))
+              Logger::info(str::format("D3D11: Opened shared texture via D3DKMT: ",
+                desc.Width, "x", desc.Height, " handle ", hResource));
+          }
+          return hr;
         }
         catch (const DxvkError& e) {
           Logger::err(e.message());
