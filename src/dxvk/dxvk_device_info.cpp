@@ -7,6 +7,7 @@
 #include "dxvk_device_info.h"
 #include "dxvk_instance.h"
 #include "dxvk_limits.h"
+#include "../util/util_env.h"
 
 namespace dxvk {
 
@@ -820,6 +821,11 @@ namespace dxvk {
 
 
   std::vector<DxvkDeviceCapabilities::FeatureEntry> DxvkDeviceCapabilities::getFeatureList() {
+    // This D3D11 title does not use the D3D9 software vertex processing
+    // path with byte-sized storage. Keep shaderInt8 and all other checks.
+    const bool requireByteStorage = m_properties.vk12.driverID != VK_DRIVER_ID_MESA_TURNIP
+      || env::getExeName() != "Liar's Bar.exe";
+
     #define ENABLE_FEATURE(version, name, require)        \
       FeatureEntry { nullptr, nullptr,                    \
         &m_featuresSupported.version.name,                \
@@ -896,7 +902,7 @@ namespace dxvk {
 
       ENABLE_FEATURE(vk12, bufferDeviceAddress, true),
       ENABLE_FEATURE(vk12, descriptorIndexing, true),
-      ENABLE_FEATURE(vk12, storageBuffer8BitAccess, true),
+      ENABLE_FEATURE(vk12, storageBuffer8BitAccess, requireByteStorage),
       ENABLE_FEATURE(vk12, storagePushConstant8, false),
       ENABLE_FEATURE(vk12, shaderUniformTexelBufferArrayDynamicIndexing, false),
       ENABLE_FEATURE(vk12, shaderStorageTexelBufferArrayDynamicIndexing, false),
