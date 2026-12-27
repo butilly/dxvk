@@ -780,7 +780,25 @@ namespace dxvk {
             VkImageLayout             OldLayout,
             VkImageLayout             NewLayout);
 
+    void TraceScenePresent(ID3D11Resource* backBuffer);
+
   protected:
+
+    // Diagnostic only. Store identities as numbers, never retain game resources.
+    struct SceneSample {
+      uint64_t count = 0, noPS = 0, withDepth = 0;
+      uintptr_t caller = 0, color = 0, depth = 0, vs = 0, ps = 0;
+      const char* event = "initial";
+      uintptr_t eventCaller = 0;
+    };
+    bool m_traceScene = false;
+    uint64_t m_sceneFrames = 0;
+    uint64_t m_sceneLists = 0;
+    SceneSample m_sceneSamples[2] = {};
+    const char* m_sceneEvent = "initial";
+    uintptr_t m_sceneEventCaller = 0;
+
+    void TraceSceneDraw(void* caller);
 
     D3D11DeviceContextExt<ContextType>        m_contextExt;
     D3D11UserDefinedAnnotation<ContextType>   m_annotation;

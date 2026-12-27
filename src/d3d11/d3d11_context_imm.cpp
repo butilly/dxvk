@@ -230,6 +230,13 @@ namespace dxvk {
     D3D10DeviceLock lock = LockContext();
 
     auto commandList = static_cast<D3D11CommandList*>(pCommandList);
+    if (m_traceScene) {
+      ++m_sceneLists;
+      if (!RestoreContextState) {
+        m_sceneEvent = "list-reset";
+        m_sceneEventCaller = uintptr_t(__builtin_return_address(0));
+      }
+    }
 
     // Reset dirty binding tracking before submitting any CS chunks.
     // This is needed so that any submission that might occur during
@@ -791,6 +798,10 @@ namespace dxvk {
 
     oldState->SetState(m_state);
     newState->GetState(m_state);
+    if (m_traceScene) {
+      m_sceneEvent = "swap";
+      m_sceneEventCaller = uintptr_t(__builtin_return_address(0));
+    }
 
     // Restore all state affected by the new context state
     RestoreCommandListState();
