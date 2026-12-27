@@ -798,6 +798,8 @@ namespace dxvk {
     HRESULT hr = CreateShaderModule(&module, pClassLinkage,
       ComputeShaderKey(VK_SHADER_STAGE_VERTEX_BIT, pShaderBytecode, BytecodeLength),
       pShaderBytecode, BytecodeLength, moduleInfo);
+    if (ppVertexShader)
+      sd::creation(true, hr, uintptr_t(__builtin_return_address(0)));
     
     if (FAILED(hr))
       return hr;
@@ -928,6 +930,8 @@ namespace dxvk {
     HRESULT hr = CreateShaderModule(&module, pClassLinkage,
       ComputeShaderKey(VK_SHADER_STAGE_FRAGMENT_BIT, pShaderBytecode, BytecodeLength),
       pShaderBytecode, BytecodeLength, moduleInfo);
+    if (ppPixelShader)
+      sd::creation(false, hr, uintptr_t(__builtin_return_address(0)));
 
     if (FAILED(hr))
       return hr;
