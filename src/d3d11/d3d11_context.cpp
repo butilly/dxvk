@@ -1,10 +1,109 @@
 #include <algorithm>
+#include <sstream>
+#include <unordered_set>
+#include "../util/util_env.h"
 
 #include "d3d11_context.h"
 #include "d3d11_context_def.h"
 #include "d3d11_context_imm.h"
 
 namespace dxvk {
+
+  // D3D11 state at draw submission, including draws batched together later.
+  static void traceBeatWeaverDraw(const D3D11ContextState& state) {
+    static const bool enabled = env::getExeBaseName() == "beatweaver";
+    if (!enabled || !state.ps)
+      return;
+
+    static constexpr struct { const char* key; const char* name; } materials[] = {
+      { "fs.e956bfe948f0289f3c705548634426a7", "highway_jsong_plate" },
+      { "fs.ae466b63659b460368eb9612a41e4e3a", "highway_seam" },
+      { "fs.91afcee9b80e1a68856ee0f756b39c56", "notes_regular" },
+      { "fs.fce56add34d377b0214186dff9187da5", "highway_junction_item" },
+      { "fs.c6cce7724e0a4933cfb5fa6cd463376b", "highway_highlight" },
+      { "fs.77248d19f5b5207c81beed3b3b211bd8", "highway_line/highway_line.dpp" },
+      { "fs.61ecc4247f400736018d14b44fe6a85f", "highway_junction_song" },
+      { "fs.3549f5aeb3b67158f1c83509c9bc5403", "highway_holo" },
+      { "fs.74e1d299ea82178f413379a401f03123", "highway_barrier" },
+      { "fs.cb062621745f1fc4e41da6f1818821ba", "highway_activated" },
+      { "fs.9ad0073b5486992984290333e39bf19e", "highway_regular" },
+      { "fs.4b75376eb977c122478000fd9901f617", "player_crystal" },
+      { "fs.969e36abb603db1f28ae805227c55adb", "Pl_Trail" },
+      { "fs.6ef6b63409219b3a5ff68ce7c68ba71e", "Pl_Cone/Pl_Cone.dpp" },
+      { "fs.752a61767e7d7eb651f0925e9c65301e", "Pl_Lid" },
+      { "fs.036b81ec775767389fc3832b0718aa19", "Pl_Cable/player_main" },
+      { "fs.32139d16eb290b7f3399555ce5f84f11", "Pl_Disc" },
+      { "fs.6cce7b60edc42f1a43515d2395424525", "Pl_Frame" },
+      { "fs.c391b494ed473cf7840d8854ba7dab9c", "Pl_Mod" },
+    };
+
+    const auto* ps = state.ps->GetCommonShader();
+    auto key = ps->GetName();
+    const char* material = nullptr;
+    for (const auto& entry : materials) {
+      if (key == entry.key) {
+        material = entry.name;
+        break;
+      }
+    }
+    if (!material)
+      return;
+
+    static thread_local std::unordered_set<std::string> seen;
+    if (seen.size() >= 128u)
+      return;
+
+    constexpr auto stage = D3D11ShaderType::ePixel;
+    auto used = ps->GetBindingMask();
+    std::ostringstream line;
+    line << "BW draw " << material << " vs="
+         << (state.vs ? state.vs->GetCommonShader()->GetName() : "none");
+
+    for (uint32_t i = 0; i < state.cbv[stage].buffers.size(); i++) {
+      if (used.cbvMask & (1u << i)) {
+        const auto& cb = state.cbv[stage].buffers[i];
+        line << " b" << i << "=" << (cb.buffer ? cb.constantBound : 0u);
+      }
+    }
+    for (uint32_t i = 0; i < state.srv[stage].views.size(); i++) {
+      if (!(used.srvMask[i / 64] & (uint64_t(1) << (i % 64))))
+        continue;
+      const auto& view = state.srv[stage].views[i];
+      line << " t" << i << "=";
+      if (view) {
+        D3D11_SHADER_RESOURCE_VIEW_DESC desc = {};
+        view->GetDesc(&desc);
+        line << unsigned(desc.ViewDimension) << "/" << unsigned(desc.Format);
+      } else {
+        line << "missing";
+      }
+    }
+    for (uint32_t i = 0; i < state.samplers[stage].samplers.size(); i++) {
+      if (used.samplerMask & (1u << i))
+        line << " s" << i << "=" << (state.samplers[stage].samplers[i] ? 1 : 0);
+    }
+
+    D3D11_BLEND_DESC blend = {};
+    if (state.om.cbState)
+      state.om.cbState->GetDesc(&blend);
+    for (uint32_t i = 0; i < state.om.rtvs.size(); i++) {
+      if (!state.om.rtvs[i])
+        continue;
+      D3D11_RENDER_TARGET_VIEW_DESC desc = {};
+      state.om.rtvs[i]->GetDesc(&desc);
+      const auto& rt = blend.RenderTarget[blend.IndependentBlendEnable ? i : 0];
+      line << " rt" << i << "=" << unsigned(desc.Format) << "/"
+           << (state.om.cbState ? unsigned(rt.RenderTargetWriteMask) : 15u)
+           << "/" << rt.BlendEnable;
+      if (desc.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DARRAY)
+        line << " layers=" << desc.Texture2DArray.ArraySize;
+    }
+    line << " depth=" << (state.om.dsv ? 1 : 0) << " mask=" << state.om.sampleMask;
+    auto result = seen.insert(line.str());
+    if (result.second)
+      Logger::info(*result.first);
+  }
+
 
   template<typename ContextType>
   D3D11CommonContext<ContextType>::D3D11CommonContext(
@@ -1010,6 +1109,7 @@ namespace dxvk {
     if (!ctrBuf.defined())
       return;
 
+    traceBeatWeaverDraw(m_state);
     if (unlikely(HasDirtyGraphicsBindings()))
       ApplyDirtyGraphicsBindings();
 
@@ -1124,6 +1224,7 @@ namespace dxvk {
     D3D10DeviceLock lock = LockContext();
     SetDrawBuffers(pBufferForArgs, nullptr);
 
+    traceBeatWeaverDraw(m_state);
     if (unlikely(HasDirtyGraphicsBindings()))
       ApplyDirtyGraphicsBindings();
 
@@ -1159,6 +1260,7 @@ namespace dxvk {
     D3D10DeviceLock lock = LockContext();
     SetDrawBuffers(pBufferForArgs, nullptr);
 
+    traceBeatWeaverDraw(m_state);
     if (unlikely(HasDirtyGraphicsBindings()))
       ApplyDirtyGraphicsBindings();
 
@@ -3532,6 +3634,7 @@ namespace dxvk {
   template<typename ContextType>
   void D3D11CommonContext<ContextType>::BatchDraw(
     const VkDrawIndirectCommand&            draw) {
+    traceBeatWeaverDraw(m_state);
     if (unlikely(HasDirtyGraphicsBindings()))
       ApplyDirtyGraphicsBindings();
 
@@ -3557,6 +3660,7 @@ namespace dxvk {
   template<typename ContextType>
   void D3D11CommonContext<ContextType>::BatchDrawIndexed(
     const VkDrawIndexedIndirectCommand&     draw) {
+    traceBeatWeaverDraw(m_state);
     if (unlikely(HasDirtyGraphicsBindings()))
       ApplyDirtyGraphicsBindings();
 
