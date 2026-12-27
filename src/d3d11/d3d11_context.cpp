@@ -1,10 +1,43 @@
 #include <algorithm>
+#include <sstream>
+#include "../util/util_env.h"
 
 #include "d3d11_context.h"
 #include "d3d11_context_def.h"
 #include "d3d11_context_imm.h"
 
 namespace dxvk {
+
+  // Verify that the modified shader is drawn with its scene inputs bound.
+  static void checkResolveInputs(const D3D11ContextState& state) {
+    static const bool enabled = env::getExeBaseName() == "beatweaver";
+    static thread_local unsigned remaining = 2;
+    if (!enabled || !remaining || !state.ps
+     || state.ps->GetCommonShader()->GetName() != "fs.e3b615c137b786daeaa4f93d47b71b0f-lod0")
+      return;
+
+    --remaining;
+    constexpr auto stage = D3D11ShaderType::ePixel;
+    std::ostringstream line;
+    line << "BW OIT draw lod0";
+    for (unsigned i = 0; i < 6; i++) {
+      const auto& view = state.srv[stage].views[i];
+      line << " t" << i << "=";
+      if (!view) {
+        line << "missing";
+        continue;
+      }
+      D3D11_SHADER_RESOURCE_VIEW_DESC desc = {};
+      view->GetDesc(&desc);
+      line << unsigned(desc.ViewDimension) << "/" << unsigned(desc.Format);
+      if (desc.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DARRAY)
+        line << "/" << desc.Texture2DArray.FirstArraySlice << "+" << desc.Texture2DArray.ArraySize
+             << " mips=" << desc.Texture2DArray.MipLevels;
+    }
+    for (unsigned i = 0; i < 2; i++)
+      line << " s" << i << "=" << (state.samplers[stage].samplers[i] ? 1 : 0);
+    Logger::info(line.str());
+  }
 
   template<typename ContextType>
   D3D11CommonContext<ContextType>::D3D11CommonContext(
@@ -1010,6 +1043,7 @@ namespace dxvk {
     if (!ctrBuf.defined())
       return;
 
+    checkResolveInputs(m_state);
     if (unlikely(HasDirtyGraphicsBindings()))
       ApplyDirtyGraphicsBindings();
 
@@ -1124,6 +1158,7 @@ namespace dxvk {
     D3D10DeviceLock lock = LockContext();
     SetDrawBuffers(pBufferForArgs, nullptr);
 
+    checkResolveInputs(m_state);
     if (unlikely(HasDirtyGraphicsBindings()))
       ApplyDirtyGraphicsBindings();
 
@@ -1159,6 +1194,7 @@ namespace dxvk {
     D3D10DeviceLock lock = LockContext();
     SetDrawBuffers(pBufferForArgs, nullptr);
 
+    checkResolveInputs(m_state);
     if (unlikely(HasDirtyGraphicsBindings()))
       ApplyDirtyGraphicsBindings();
 
@@ -3532,6 +3568,7 @@ namespace dxvk {
   template<typename ContextType>
   void D3D11CommonContext<ContextType>::BatchDraw(
     const VkDrawIndirectCommand&            draw) {
+    checkResolveInputs(m_state);
     if (unlikely(HasDirtyGraphicsBindings()))
       ApplyDirtyGraphicsBindings();
 
@@ -3557,6 +3594,7 @@ namespace dxvk {
   template<typename ContextType>
   void D3D11CommonContext<ContextType>::BatchDrawIndexed(
     const VkDrawIndexedIndirectCommand&     draw) {
+    checkResolveInputs(m_state);
     if (unlikely(HasDirtyGraphicsBindings()))
       ApplyDirtyGraphicsBindings();
 

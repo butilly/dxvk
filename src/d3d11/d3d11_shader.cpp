@@ -1,3 +1,4 @@
+#include "../util/util_env.h"
 #include <optional>
 #include <utility>
 
@@ -9,6 +10,43 @@
 #include "d3d11_shader.h"
 
 namespace dxvk {
+
+  static bool isBeatWeaverResolve(const std::string& name) {
+    return name == "fs.e3b615c137b786daeaa4f93d47b71b0f"
+        && env::getExeBaseName() == "beatweaver";
+  }
+
+  // Both EchoDraw OIT variants use the same full-screen pixel shader.
+  // Implicit derivatives after the per-pixel transmission test are undefined
+  // for divergent quads. Match the explicit LOD 0 used on the other paths.
+  // Work on a private translation copy after normal DXBC validation.
+  static std::vector<uint8_t> lowerResolveSamples(const std::vector<uint8_t>& code) {
+    if (code.size() != 4232)
+      return {};
+
+    std::vector<uint32_t> words(code.size() / 4);
+    std::memcpy(words.data(), code.data(), code.size());
+    if (words[6] != 4232 || words[11] != 1104 || words[12] != 4076
+     || words[276] != 0x58454853u || words[277] != 2964 || words[279] != 741)
+      return {};
+
+    // Descending byte offsets keep the original instruction locations valid.
+    for (uint32_t offset : { 2012u, 1968u, 1896u, 1852u }) {
+      auto index = offset / 4;
+      if (words[index] != 0x8b000045u)
+        return {};
+      words[index] = 0x8d000048u; // sample -> sample_l
+      words.insert(words.begin() + index + 11, { 0x4001u, 0u });
+    }
+
+    words[6]   += 32; // container size
+    words[12]  += 32; // STAT offset
+    words[277] += 32; // SHEX byte size
+    words[279] += 8;  // token count
+    std::vector<uint8_t> result(words.size() * 4);
+    std::memcpy(result.data(), words.data(), result.size());
+    return result;
+  }
 
   class D3D11ShaderConverter : public DxvkIrShaderConverter {
 
@@ -29,7 +67,7 @@ namespace dxvk {
 
     void convertShader(
             dxbc_spv::ir::Builder&    builder) {
-      auto debugName = m_key.toString();
+      auto debugName = getDebugName();
 
       dxbc_spv::dxbc::Converter::Options options = { };
       options.name = debugName.c_str();
@@ -42,7 +80,16 @@ namespace dxvk {
       options.classInstanceRegisterIndex = D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT + 1u;
       options.limitTessFactor = true;
 
-      dxbc_spv::dxbc::Container container(m_dxbc.data(), m_dxbc.size());
+      std::vector<uint8_t> lowered;
+      if (isBeatWeaverResolve(m_key.toString())) {
+        lowered = lowerResolveSamples(m_dxbc);
+        if (!lowered.empty())
+          Logger::info("BW OIT: using explicit LOD 0 for background, glow and light");
+        else
+          Logger::warn("BW OIT: unexpected shader layout, keeping original");
+      }
+      const auto& code = lowered.empty() ? m_dxbc : lowered;
+      dxbc_spv::dxbc::Container container(code.data(), code.size());
 
       dxbc_spv::dxbc::ShaderInfo shaderInfo =
         dxbc_spv::dxbc::Parser(container.getCodeChunk()).getShaderInfo();
@@ -91,7 +138,8 @@ namespace dxvk {
     }
 
     std::string getDebugName() const {
-      return m_key.toString();
+      auto name = m_key.toString();
+      return isBeatWeaverResolve(name) ? name + "-lod0" : name;
     }
 
   private:
@@ -262,16 +310,19 @@ namespace dxvk {
       pDevice->InitShaderIcb(this, icbSizeInBytes, Icb.data);
     }
 
-    // Create actual shader converter
+    // Keep the workaround separate from cached unmodified IR.
+    auto cacheName = ShaderKey.toString();
+    if (isBeatWeaverResolve(cacheName))
+      cacheName += "-lod0";
     m_shader = pDevice->GetDXVKDevice()->createCachedShader(
-      ShaderKey.toString(), ModuleInfo, nullptr);
+      cacheName, ModuleInfo, nullptr);
 
     if (!m_shader) {
       Rc<D3D11ShaderConverter> converter = new D3D11ShaderConverter(ShaderKey,
         ModuleInfo, pShaderBytecode, BytecodeLength, bool(m_buffer));
 
       m_shader = pDevice->GetDXVKDevice()->createCachedShader(
-        ShaderKey.toString(), ModuleInfo, std::move(converter));
+        cacheName, ModuleInfo, std::move(converter));
     }
   }
 
