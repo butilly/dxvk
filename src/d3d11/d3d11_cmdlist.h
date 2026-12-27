@@ -23,6 +23,8 @@ namespace dxvk {
             void**  ppvObject) final;
     
     UINT STDMETHODCALLTYPE GetContextFlags() final;
+
+    sd::Counts sdRecorded;
     
     void AddQuery(
             D3D11Query*         pQuery);

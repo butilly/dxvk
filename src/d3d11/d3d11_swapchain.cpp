@@ -439,6 +439,8 @@ namespace dxvk {
     if (status == VK_NOT_READY)
       return DXGI_STATUS_OCCLUDED;
 
+    immediateContext->TracePresent(m_backBuffers[0].ptr());
+
     VkExtent2D dstSize = { backBuffer->info().extent.width, backBuffer->info().extent.height };
 
     VkRect2D srcRect = ComputeSrcPresentRect();

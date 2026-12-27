@@ -280,6 +280,8 @@ namespace dxvk {
     const D3D11_BOX*                        pSrcBox,
           UINT                              CopyFlags) {
     D3D10DeviceLock lock = LockContext();
+    if (sd::enabled() && pDstResource && uintptr_t(pDstResource) == sd::back.load())
+      ++m_sd.backCopies;
 
     if (!pDstResource || !pSrcResource)
       return;
@@ -352,6 +354,8 @@ namespace dxvk {
           ID3D11Resource*                   pDstResource,
           ID3D11Resource*                   pSrcResource) {
     D3D10DeviceLock lock = LockContext();
+    if (sd::enabled() && pDstResource && uintptr_t(pDstResource) == sd::back.load())
+      ++m_sd.backCopies;
 
     if (!pDstResource || !pSrcResource || (pDstResource == pSrcResource))
       return;
@@ -448,6 +452,8 @@ namespace dxvk {
 
     if (!rtv)
       return;
+    if (sd::enabled() && uintptr_t(rtv->GetViewInfo().pResource) == sd::back.load())
+      ++m_sd.backClears;
 
     AddCost(GpuCostEstimate::Transfer);
 
@@ -833,6 +839,8 @@ namespace dxvk {
           UINT                              SrcSubresource,
           DXGI_FORMAT                       Format) {
     D3D10DeviceLock lock = LockContext();
+    if (sd::enabled() && pDstResource && uintptr_t(pDstResource) == sd::back.load())
+      ++m_sd.backCopies;
 
     bool isSameSubresource = pDstResource   == pSrcResource
                           && DstSubresource == SrcSubresource;
@@ -1009,6 +1017,8 @@ namespace dxvk {
 
     if (!ctrBuf.defined())
       return;
+    if (sd::enabled())
+      m_sd.draw(m_state, uintptr_t(__builtin_return_address(0)));
 
     if (unlikely(HasDirtyGraphicsBindings()))
       ApplyDirtyGraphicsBindings();
@@ -1038,9 +1048,10 @@ namespace dxvk {
           UINT            VertexCount,
           UINT            StartVertexLocation) {
     D3D10DeviceLock lock = LockContext();
-
     if (unlikely(!VertexCount))
       return;
+    if (sd::enabled())
+      m_sd.draw(m_state, uintptr_t(__builtin_return_address(0)));
 
     VkDrawIndirectCommand draw = { };
     draw.vertexCount   = VertexCount;
@@ -1058,9 +1069,10 @@ namespace dxvk {
           UINT            StartIndexLocation,
           INT             BaseVertexLocation) {
     D3D10DeviceLock lock = LockContext();
-
     if (unlikely(!IndexCount))
       return;
+    if (sd::enabled())
+      m_sd.draw(m_state, uintptr_t(__builtin_return_address(0)));
 
     VkDrawIndexedIndirectCommand draw = { };
     draw.indexCount    = IndexCount;
@@ -1080,9 +1092,10 @@ namespace dxvk {
           UINT            StartVertexLocation,
           UINT            StartInstanceLocation) {
     D3D10DeviceLock lock = LockContext();
-
     if (unlikely(!VertexCountPerInstance || !InstanceCount))
       return;
+    if (sd::enabled())
+      m_sd.draw(m_state, uintptr_t(__builtin_return_address(0)));
 
     VkDrawIndirectCommand draw = { };
     draw.vertexCount   = VertexCountPerInstance;
@@ -1102,9 +1115,10 @@ namespace dxvk {
           INT             BaseVertexLocation,
           UINT            StartInstanceLocation) {
     D3D10DeviceLock lock = LockContext();
-
     if (unlikely(!IndexCountPerInstance || !InstanceCount))
       return;
+    if (sd::enabled())
+      m_sd.draw(m_state, uintptr_t(__builtin_return_address(0)));
 
     VkDrawIndexedIndirectCommand draw = { };
     draw.indexCount    = IndexCountPerInstance;
@@ -1122,6 +1136,8 @@ namespace dxvk {
           ID3D11Buffer*   pBufferForArgs,
           UINT            AlignedByteOffsetForArgs) {
     D3D10DeviceLock lock = LockContext();
+    if (sd::enabled())
+      m_sd.draw(m_state, uintptr_t(__builtin_return_address(0)));
     SetDrawBuffers(pBufferForArgs, nullptr);
 
     if (unlikely(HasDirtyGraphicsBindings()))
@@ -1157,6 +1173,8 @@ namespace dxvk {
           ID3D11Buffer*   pBufferForArgs,
           UINT            AlignedByteOffsetForArgs) {
     D3D10DeviceLock lock = LockContext();
+    if (sd::enabled())
+      m_sd.draw(m_state, uintptr_t(__builtin_return_address(0)));
     SetDrawBuffers(pBufferForArgs, nullptr);
 
     if (unlikely(HasDirtyGraphicsBindings()))
@@ -1396,6 +1414,8 @@ namespace dxvk {
     D3D10DeviceLock lock = LockContext();
 
     auto shader = static_cast<D3D11VertexShader*>(pVertexShader);
+    if (sd::enabled() && shader && sd::rva(uintptr_t(__builtin_return_address(0))) == 0xa20576)
+      ++m_sd.sceneBinds;
     SetClassInstances<D3D11ShaderType::eVertex>(
       shader ? shader->GetCommonShader() : nullptr, ppClassInstances, NumClassInstances);
 

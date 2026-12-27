@@ -160,6 +160,8 @@ namespace dxvk {
     // current command list and deal with context state
     auto commandList = static_cast<D3D11CommandList*>(pCommandList);
     m_chunkId = m_commandList->AddCommandList(commandList);
+    if (sd::enabled())
+      m_sd.merge(commandList->sdRecorded);
     
     // Restore deferred context state
     if (RestoreContextState)
@@ -176,6 +178,10 @@ namespace dxvk {
 
     // End all queries that were left active by the app
     FinalizeQueries();
+    if (sd::enabled()) {
+      m_commandList->sdRecorded = m_sd;
+      m_sd = {};
+    }
 
     // Clean up command list state so that the any state changed
     // by this command list does not affect the calling context.

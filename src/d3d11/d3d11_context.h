@@ -18,6 +18,7 @@
 #include "d3d11_cmd.h"
 #include "d3d11_context_ext.h"
 #include "d3d11_context_state.h"
+#include "d3d11_sd_trace.h"
 #include "d3d11_device_child.h"
 #include "d3d11_texture.h"
 
@@ -774,6 +775,16 @@ namespace dxvk {
     void STDMETHODCALLTYPE SetHardwareProtectionState(
             BOOL                              HwProtectionEnable);
 
+    void TracePresent(ID3D11Resource* buffer) {
+      if (sd::enabled()) {
+        sd::back.store(uintptr_t(buffer));
+        if (++m_sdFrame % 120 == 0) {
+          m_sd.report(m_sdFrame, "direct");
+          m_sdExecuted.report(m_sdFrame, "executed");
+        }
+      }
+    }
+
     void STDMETHODCALLTYPE TransitionSurfaceLayout(
             IDXGIVkInteropSurface*    pSurface,
       const VkImageSubresourceRange*  pSubresources,
@@ -788,6 +799,8 @@ namespace dxvk {
     Rc<DxvkDevice>              m_device;
 
     D3D11ContextState           m_state;
+    sd::Counts                  m_sd, m_sdExecuted;
+    uint32_t                    m_sdFrame = 0;
     UINT                        m_flags;
 
     DxvkStagingBuffer           m_staging;
