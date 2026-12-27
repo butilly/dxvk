@@ -530,6 +530,7 @@ namespace dxvk {
         cDirtyRects.size(), cDirtyRects.data(), nullptr);
     });
 
+    immediateContext->TraceScenePresent(m_backBuffers[0].ptr());
     if (m_backBuffers.size() > 1u)
       RotateBackBuffers(immediateContext);
 

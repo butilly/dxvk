@@ -1,4 +1,5 @@
 #include <algorithm>
+#include "../util/util_env.h"
 
 #include "d3d11_context.h"
 #include "d3d11_context_def.h"
@@ -20,6 +21,7 @@ namespace dxvk {
     m_staging   (Device, StagingBufferSize),
     m_csFlags   (CsFlags),
     m_csChunk   (AllocCsChunk()) {
+    m_traceScene = !IsDeferred && env::getExeName() == "sdhdship.exe";
     // Create local allocation cache with the same properties
     // that we will use for common dynamic buffer types
     uint32_t cachedDynamic = pParent->GetOptions()->cachedDynamicResources;
@@ -132,6 +134,10 @@ namespace dxvk {
   void STDMETHODCALLTYPE D3D11CommonContext<ContextType>::ClearState() {
     D3D10DeviceLock lock = LockContext();
 
+    if (m_traceScene) {
+      m_sceneEvent = "clear";
+      m_sceneEventCaller = uintptr_t(__builtin_return_address(0));
+    }
     ResetCommandListState();
     ResetContextState();
   }
@@ -996,6 +1002,43 @@ namespace dxvk {
 
 
   template<typename ContextType>
+  void D3D11CommonContext<ContextType>::TraceSceneDraw(void* caller) {
+    auto& s = m_sceneSamples[m_state.vs.ptr() ? 1 : 0];
+    s.noPS += !m_state.ps.ptr();
+    s.withDepth += m_state.om.dsv.ptr() != nullptr;
+    if (s.count++)
+      return;
+
+    auto color = m_state.om.rtvs[0].ptr();
+    auto depth = m_state.om.dsv.ptr();
+    s.caller = uintptr_t(caller);
+    s.color = color ? uintptr_t(color->GetViewInfo().pResource) : 0;
+    s.depth = depth ? uintptr_t(depth->GetViewInfo().pResource) : 0;
+    s.vs = uintptr_t(m_state.vs.ptr());
+    s.ps = uintptr_t(m_state.ps.ptr());
+    s.event = m_sceneEvent;
+    s.eventCaller = m_sceneEventCaller;
+  }
+
+  template<typename ContextType>
+  void D3D11CommonContext<ContextType>::TraceScenePresent(ID3D11Resource* backBuffer) {
+    if (!m_traceScene || (++m_sceneFrames != 1 && m_sceneFrames % 120))
+      return;
+
+    Logger::info(str::format("SDScene present=", m_sceneFrames, " lists=", m_sceneLists,
+      " back=", std::hex, uintptr_t(backBuffer), " ctx=", uintptr_t(this)));
+    for (unsigned i = 0; i < 2; i++) {
+      auto& s = m_sceneSamples[i];
+      Logger::info(str::format("SDScene hasVS=", i, " draws=", s.count,
+        " noPS=", s.noPS, " depthDraws=", s.withDepth, std::hex,
+        " firstCall=", s.caller, " rt0=", s.color, " ds=", s.depth,
+        " vs=", s.vs, " ps=", s.ps, " event=", s.event, "@", s.eventCaller));
+      s = SceneSample();
+    }
+    m_sceneLists = 0;
+  }
+
+  template<typename ContextType>
   void STDMETHODCALLTYPE D3D11CommonContext<ContextType>::DrawAuto() {
     D3D10DeviceLock lock = LockContext();
 
@@ -1009,6 +1052,9 @@ namespace dxvk {
 
     if (!ctrBuf.defined())
       return;
+
+    if (m_traceScene)
+      TraceSceneDraw(__builtin_return_address(0));
 
     if (unlikely(HasDirtyGraphicsBindings()))
       ApplyDirtyGraphicsBindings();
@@ -1042,6 +1088,9 @@ namespace dxvk {
     if (unlikely(!VertexCount))
       return;
 
+    if (m_traceScene)
+      TraceSceneDraw(__builtin_return_address(0));
+
     VkDrawIndirectCommand draw = { };
     draw.vertexCount   = VertexCount;
     draw.instanceCount = 1u;
@@ -1061,6 +1110,9 @@ namespace dxvk {
 
     if (unlikely(!IndexCount))
       return;
+
+    if (m_traceScene)
+      TraceSceneDraw(__builtin_return_address(0));
 
     VkDrawIndexedIndirectCommand draw = { };
     draw.indexCount    = IndexCount;
@@ -1084,6 +1136,9 @@ namespace dxvk {
     if (unlikely(!VertexCountPerInstance || !InstanceCount))
       return;
 
+    if (m_traceScene)
+      TraceSceneDraw(__builtin_return_address(0));
+
     VkDrawIndirectCommand draw = { };
     draw.vertexCount   = VertexCountPerInstance;
     draw.instanceCount = InstanceCount;
@@ -1106,6 +1161,9 @@ namespace dxvk {
     if (unlikely(!IndexCountPerInstance || !InstanceCount))
       return;
 
+    if (m_traceScene)
+      TraceSceneDraw(__builtin_return_address(0));
+
     VkDrawIndexedIndirectCommand draw = { };
     draw.indexCount    = IndexCountPerInstance;
     draw.instanceCount = InstanceCount;
@@ -1122,6 +1180,8 @@ namespace dxvk {
           ID3D11Buffer*   pBufferForArgs,
           UINT            AlignedByteOffsetForArgs) {
     D3D10DeviceLock lock = LockContext();
+    if (m_traceScene)
+      TraceSceneDraw(__builtin_return_address(0));
     SetDrawBuffers(pBufferForArgs, nullptr);
 
     if (unlikely(HasDirtyGraphicsBindings()))
@@ -1157,6 +1217,8 @@ namespace dxvk {
           ID3D11Buffer*   pBufferForArgs,
           UINT            AlignedByteOffsetForArgs) {
     D3D10DeviceLock lock = LockContext();
+    if (m_traceScene)
+      TraceSceneDraw(__builtin_return_address(0));
     SetDrawBuffers(pBufferForArgs, nullptr);
 
     if (unlikely(HasDirtyGraphicsBindings()))
@@ -1396,6 +1458,10 @@ namespace dxvk {
     D3D10DeviceLock lock = LockContext();
 
     auto shader = static_cast<D3D11VertexShader*>(pVertexShader);
+    if (m_traceScene) {
+      m_sceneEvent = shader ? "bind" : "unbind";
+      m_sceneEventCaller = uintptr_t(__builtin_return_address(0));
+    }
     SetClassInstances<D3D11ShaderType::eVertex>(
       shader ? shader->GetCommonShader() : nullptr, ppClassInstances, NumClassInstances);
 
