@@ -289,6 +289,10 @@ namespace dxvk {
       { "d3d11.disableMsaa",                "True" },
       { "dxgi.customDeviceDesc",     "DXVK Device" },
     }} },
+    /* Beat Weaver - black lanes and ship body */
+    { R"(\\beatweaver\.exe$)", {{
+      { "d3d11.disableMsaa",                "True" },
+    }} },
     /* Mary Skelter 2 - Broken MSAA               */
     { R"(\\MarySkelter2\.exe$)", {{
       { "d3d11.disableMsaa",                "True" },
