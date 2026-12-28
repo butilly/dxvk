@@ -494,7 +494,20 @@ namespace dxvk {
 
     // Load source texel and do some format-specific processing.
     ir::BasicType valueType(helper.determineSampledType(key.bufferFormat, VK_IMAGE_ASPECT_COLOR_BIT), 4u);
-    ir::SsaDef value = builder.add(ir::Op::BufferLoad(valueType, srv, flatIndex, 0u));
+    ir::SsaDef value;
+    if (key.srcFormat == VK_FORMAT_R32G32B32_SFLOAT && key.bufferFormat == VK_FORMAT_R32_SFLOAT) {
+      // The driver need not support three-component texel buffers either.
+      auto base = builder.add(ir::Op::IMul(ir::ScalarType::eU32, flatIndex, builder.makeConstant(3u)));
+      ir::SsaDef rgb[3];
+      for (uint32_t i = 0; i < 3; i++) {
+        auto index = builder.add(ir::Op::IAdd(ir::ScalarType::eU32, base, builder.makeConstant(i)));
+        auto sample = builder.add(ir::Op::BufferLoad(valueType, srv, index, 0u));
+        rgb[i] = helper.emitExtractVector(builder, sample, 0u, 1u);
+      }
+      value = builder.add(ir::Op::CompositeConstruct(valueType, rgb[0], rgb[1], rgb[2], builder.makeConstant(1.0f)));
+    } else {
+      value = builder.add(ir::Op::BufferLoad(valueType, srv, flatIndex, 0u));
+    }
 
     switch (key.srcFormat) {
       case VK_FORMAT_S8_UINT: {
@@ -850,7 +863,18 @@ namespace dxvk {
       }
     }
 
-    builder.add(ir::Op::ImageStore(uav, layer, index, result));
+    if (key.srcFormat == VK_FORMAT_R32G32B32_SFLOAT && key.dstFormat == VK_FORMAT_R32_SFLOAT) {
+      auto base = builder.add(ir::Op::IMul(ir::ScalarType::eU32, index, builder.makeConstant(3u)));
+      auto zero = builder.makeConstant(0.0f);
+      for (uint32_t i = 0; i < 3; i++) {
+        auto dst = builder.add(ir::Op::IAdd(ir::ScalarType::eU32, base, builder.makeConstant(i)));
+        auto component = helper.emitExtractVector(builder, value0, i, 1u);
+        auto scalar = builder.add(ir::Op::CompositeConstruct(typeOut, component, zero, zero, zero));
+        builder.add(ir::Op::ImageStore(uav, layer, dst, scalar));
+      }
+    } else {
+      builder.add(ir::Op::ImageStore(uav, layer, index, result));
+    }
     return helper.buildShader(builder);
   }
 

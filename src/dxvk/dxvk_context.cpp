@@ -3772,7 +3772,8 @@ namespace dxvk {
 
     // Create texel buffer view to read from
     DxvkBufferViewKey bufferViewInfo = { };
-    bufferViewInfo.format = sanitizeTexelBufferFormat(bufferFormat);
+    bufferViewInfo.format = bufferFormat == VK_FORMAT_R32G32B32_SFLOAT
+      ? VK_FORMAT_R32_SFLOAT : sanitizeTexelBufferFormat(bufferFormat);
     bufferViewInfo.usage = VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT;
     bufferViewInfo.offset = bufferOffset;
     bufferViewInfo.size = slicePitch * imageExtent.depth * imageSubresource.layerCount;
@@ -4026,7 +4027,9 @@ namespace dxvk {
           srcName ? srcName : "unknown", ")").c_str()));
     }
 
-    auto formatInfo = lookupFormatInfo(sanitizeTexelBufferFormat(bufferFormat));
+    // Pitches are in RGB texels even when using scalar buffer accesses.
+    bool packedRgb = bufferFormat == VK_FORMAT_R32G32B32_SFLOAT;
+    auto formatInfo = lookupFormatInfo(packedRgb ? bufferFormat : sanitizeTexelBufferFormat(bufferFormat));
 
     if (formatInfo->flags.test(DxvkFormatFlag::MultiPlane)) {
       Logger::err(str::format("DxvkContext: Planar formats not supported for shader-based image to buffer copies"));
@@ -4050,7 +4053,7 @@ namespace dxvk {
 
     // Create texel buffer view to write to
     DxvkBufferViewKey bufferViewInfo = { };
-    bufferViewInfo.format = sanitizeTexelBufferFormat(bufferFormat);
+    bufferViewInfo.format = packedRgb ? VK_FORMAT_R32_SFLOAT : sanitizeTexelBufferFormat(bufferFormat);
     bufferViewInfo.usage = VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT;
     bufferViewInfo.offset = bufferOffset;
     bufferViewInfo.size = slicePitch * imageExtent.depth * imageSubresource.layerCount;
@@ -4105,7 +4108,7 @@ namespace dxvk {
     DxvkMetaImageToBufferCopy::Key metaKey = { };
     metaKey.srcViewType = imageViewInfo.viewType;
     metaKey.srcFormat = bufferFormat;
-    metaKey.dstFormat = sanitizeTexelBufferFormat(bufferFormat);
+    metaKey.dstFormat = bufferViewInfo.format;
 
     DxvkMetaImageToBufferCopy meta = m_common->metaCopy().getPipeline(metaKey);
 
@@ -10758,6 +10761,9 @@ namespace dxvk {
           VkFormat                  bufferFormat) {
     if (!bufferFormat)
       bufferFormat = imageFormat;
+
+    if (imageFormat == VK_FORMAT_R32G32B32A32_SFLOAT && bufferFormat == VK_FORMAT_R32G32B32_SFLOAT)
+      return false;
 
     // Depth-stencil data is packed differently in client APIs than what
     // we can do in Vulkan, and these formats cannot be reinterpreted.
