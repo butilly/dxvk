@@ -2153,10 +2153,11 @@ namespace dxvk {
 
           if ((sysval == dxbc_spv::dxbc::Sysval::eRenderTargetId || sysval == dxbc_spv::dxbc::Sysval::eViewportId)
            && (shaderInfo.getType() == dxbc_spv::dxbc::ShaderType::eVertex || shaderInfo.getType() == dxbc_spv::dxbc::ShaderType::eDomain)) {
-            D3D11_FEATURE_DATA_D3D11_OPTIONS3 options3 = { };
-            m_deviceFeatures.GetFeatureData(D3D11_FEATURE_D3D11_OPTIONS3, sizeof(options3), &options3);
+            const auto& vk12 = m_dxvkDevice->features().vk12;
+            bool supported = sysval == dxbc_spv::dxbc::Sysval::eRenderTargetId
+              ? vk12.shaderOutputLayer : vk12.shaderOutputViewportIndex;
 
-            if (!options3.VPAndRTArrayIndexFromAnyShaderFeedingRasterizer) {
+            if (GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0 || !supported) {
               Logger::warn(str::format("D3D11: ", ShaderKey.toString(), ": Shader uses viewport / layer, but feature is not supported."));
               return E_INVALIDARG;
             }
