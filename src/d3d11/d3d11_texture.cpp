@@ -169,12 +169,12 @@ namespace dxvk {
     if (!CheckImageSupport(&imageInfo, VK_IMAGE_TILING_OPTIMAL))
       imageInfo.tiling = VK_IMAGE_TILING_LINEAR;
 
-    // Arkham Origins startup texture. Keep the D3D and staging layouts at
-    // 12 bytes per texel and expand only the Vulkan image.
+    // Arkham Origins uses single-row startup textures of varying widths.
+    // Keep D3D and staging at 12 bytes per texel and expand only the Vulkan image.
     if (imageInfo.tiling == VK_IMAGE_TILING_LINEAR
      && m_desc.Format == DXGI_FORMAT_R32G32B32_FLOAT
      && m_desc.BindFlags == D3D11_BIND_SHADER_RESOURCE && !m_desc.MiscFlags
-     && m_desc.Width == 1536 && m_desc.Height == 1 && m_desc.Depth == 1
+     && m_desc.Height == 1 && m_desc.Depth == 1
      && m_desc.ArraySize == 1 && m_desc.MipLevels == 1 && m_desc.SampleDesc.Count == 1
      && !imageInfo.shared && m_11on12.Resource == nullptr && imageInfo.type != VK_IMAGE_TYPE_3D
      && env::getExeName() == "BatmanOrigins.exe"
@@ -190,7 +190,8 @@ namespace dxvk {
       fallback.access |= VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
       if (CheckImageSupport(&fallback, fallback.tiling)) {
         imageInfo = fallback;
-        Logger::info("D3D11: BatmanOrigins using RGBA32F backing for RGB32F startup texture");
+        Logger::info(str::format("D3D11: BatmanOrigins using RGBA32F backing for RGB32F startup texture ",
+          m_desc.Width, "x1"));
       }
     }
     
