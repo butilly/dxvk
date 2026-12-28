@@ -74,6 +74,11 @@ namespace dxvk {
     } else {
       auto texture = GetCommonTexture(pResource);
       auto formatInfo = pDevice->LookupFormat(pDesc->Format, texture->GetFormatMode());
+      if (formatInfo.Format == VK_FORMAT_R32G32B32_SFLOAT
+       && texture->GetImage()->info().format == VK_FORMAT_R32G32B32A32_SFLOAT) {
+        formatInfo.Format = VK_FORMAT_R32G32B32A32_SFLOAT;
+        formatInfo.Swizzle.a = VK_COMPONENT_SWIZZLE_ONE;
+      }
       
       DxvkImageViewKey viewInfo;
       viewInfo.format = formatInfo.Format;
