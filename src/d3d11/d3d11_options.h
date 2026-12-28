@@ -77,6 +77,8 @@ namespace dxvk {
     /// Forces the sample count of all textures to be 1, and
     /// performs the required shader and resolve fixups.
     bool disableMsaa = false;
+    /// Let applications select their native single-sample path.
+    bool hideMsaa = false;
 
     /// Dynamic resources with the given bind flags will be allocated
     /// in cached system memory. Enabled automatically when recording

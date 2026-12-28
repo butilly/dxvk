@@ -1708,6 +1708,13 @@ namespace dxvk {
     if (FAILED(DecodeSampleCount(SampleCount, &sampleCountFlag)))
       return SampleCount && SampleCount <= 32 ? S_OK : E_FAIL;
 
+    if (SampleCount > 1 && m_d3d11Options.hideMsaa) {
+      static std::atomic_flag logged = ATOMIC_FLAG_INIT;
+      if (!logged.test_and_set(std::memory_order_relaxed))
+        Logger::info(str::format("D3D11: Reporting zero MSAA quality levels for ", SampleCount, "x, format ", uint32_t(Format)));
+      return S_OK;
+    }
+
     // Get image create flags depending on function arguments
     VkImageCreateFlags flags = 0;
 
@@ -2455,7 +2462,7 @@ namespace dxvk {
 
       auto limits = m_dxvkDevice->getFormatLimits(formatQuery);
 
-      if (limits && limits->sampleCounts > VK_SAMPLE_COUNT_1_BIT) {
+      if (!m_d3d11Options.hideMsaa && limits && limits->sampleCounts > VK_SAMPLE_COUNT_1_BIT) {
         flags1 |= D3D11_FORMAT_SUPPORT_MULTISAMPLE_RENDERTARGET
                |  D3D11_FORMAT_SUPPORT_MULTISAMPLE_RESOLVE
                |  D3D11_FORMAT_SUPPORT_MULTISAMPLE_LOAD;
