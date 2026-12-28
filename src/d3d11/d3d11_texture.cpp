@@ -1,3 +1,4 @@
+#include <atomic>
 #include "d3d11_device.h"
 #include "d3d11_context_imm.h"
 #include "d3d11_gdi.h"
@@ -69,6 +70,20 @@ namespace dxvk {
 
     if (!pDevice->GetOptions()->disableMsaa)
       DecodeSampleCount(m_desc.SampleDesc.Count, &imageInfo.sampleCount);
+    else if (pDevice->GetOptions()->hideMsaa && m_desc.SampleDesc.Count == 1
+          && (m_desc.BindFlags & D3D11_BIND_RENDER_TARGET)
+          && formatInfo.Format == VK_FORMAT_R16G16B16A16_SFLOAT) {
+      static std::atomic_flag logged = ATOMIC_FLAG_INIT;
+      if (!logged.test_and_set(std::memory_order_relaxed))
+        Logger::info(str::format("D3D11: Native 1x RGBA16F target at ", m_desc.Width, "x", m_desc.Height));
+    }
+    else if (m_desc.SampleDesc.Count > 1 && (m_desc.BindFlags & D3D11_BIND_RENDER_TARGET)
+          && formatInfo.Format == VK_FORMAT_R16G16B16A16_SFLOAT) {
+      static std::atomic_flag logged = ATOMIC_FLAG_INIT;
+      if (!logged.test_and_set(std::memory_order_relaxed))
+        Logger::info(str::format("D3D11: RGBA16F render target MSAA ",
+          m_desc.SampleDesc.Count, "x -> 1x at ", m_desc.Width, "x", m_desc.Height));
+    }
 
     if ((m_desc.BindFlags & D3D11_BIND_UNORDERED_ACCESS) && IsR32UavCompatibleFormat(m_desc.Format)) {
       formatFamily.Add(formatInfo.Format);
