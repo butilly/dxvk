@@ -235,6 +235,7 @@ namespace dxvk {
     D3DKMT_HANDLE global = texture->GetImage()->storage()->kmtGlobal();
     if (global) {
       *pSharedHandle = reinterpret_cast<HANDLE>(global);
+      texture->RememberSharedHandle(*pSharedHandle);
       return S_OK;
     }
 
@@ -246,6 +247,7 @@ namespace dxvk {
       return E_INVALIDARG;
 
     *pSharedHandle = kmtHandle;
+    texture->RememberSharedHandle(kmtHandle);
     return S_OK;
   }
 
