@@ -2574,18 +2574,32 @@ namespace dxvk {
 #ifdef _WIN32
     HANDLE ntHandle = IsKmtHandle ? openKmtHandle(hResource) : hResource;
 
-    if (ntHandle == INVALID_HANDLE_VALUE) {
-      Logger::warn(str::format("D3D11Device::OpenSharedResourceGeneric: Handle not found: ", hResource));
-      return E_INVALIDARG;
-    }
-
     DxvkSharedTextureMetadata metadata;
-    bool ret = getSharedMetadata(ntHandle, &metadata, sizeof(metadata), NULL);
+    bool ret = ntHandle != INVALID_HANDLE_VALUE
+            && getSharedMetadata(ntHandle, &metadata, sizeof(metadata), NULL);
 
-    if (IsKmtHandle)
+    if (IsKmtHandle && ntHandle != INVALID_HANDLE_VALUE)
       ::CloseHandle(ntHandle);
 
     if (!ret) {
+      if (IsKmtHandle) {
+        D3D11_COMMON_TEXTURE_DESC desc;
+        if (auto image = D3D11CommonTexture::LookupSharedTexture(hResource, &desc)) {
+          try {
+            const Com<D3D11Texture2D> texture = new D3D11Texture2D(this, &desc, nullptr, hResource);
+            static std::once_flag logged;
+            std::call_once(logged, [] { Logger::info("D3D11: Imported shared texture with local metadata"); });
+            return texture->QueryInterface(ReturnedInterface, ppResource);
+          } catch (const DxvkError& e) {
+            Logger::err(e.message());
+            return E_INVALIDARG;
+          }
+        }
+      }
+      if (ntHandle == INVALID_HANDLE_VALUE) {
+        Logger::warn(str::format("D3D11Device::OpenSharedResourceGeneric: Handle not found: ", hResource));
+        return E_INVALIDARG;
+      }
       Logger::warn("D3D11Device::OpenSharedResourceGeneric: Failed to get shared resource info for a texture");
       return E_INVALIDARG;
     }

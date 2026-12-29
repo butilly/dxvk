@@ -4,6 +4,9 @@
 #include "d3d11_texture.h"
 
 #include "../util/util_shared_res.h"
+#include "../util/util_env.h"
+#include <mutex>
+#include <unordered_map>
 #include "../util/util_win32_compat.h"
 
 namespace dxvk {
@@ -262,8 +265,43 @@ namespace dxvk {
   }
   
   
+  // Keep the original allocation alive while the second device imports it.
+  struct LocalTexture {
+    D3D11_COMMON_TEXTURE_DESC desc;
+    Rc<DxvkImage> image;
+  };
+
+  static std::mutex localTextureMutex;
+  static std::unordered_map<HANDLE, LocalTexture> localTextures;
+
+  void D3D11CommonTexture::RememberSharedHandle(HANDLE handle) {
+    if (!m_localShare || !handle || handle == INVALID_HANDLE_VALUE)
+      return;
+
+    std::lock_guard lock(localTextureMutex);
+    localTextures.insert_or_assign(handle, LocalTexture { m_desc, m_image });
+  }
+
+  Rc<DxvkImage> D3D11CommonTexture::LookupSharedTexture(HANDLE handle, D3D11_COMMON_TEXTURE_DESC* desc) {
+    std::lock_guard lock(localTextureMutex);
+    auto entry = localTextures.find(handle);
+    if (entry == localTextures.end())
+      return nullptr;
+
+    *desc = entry->second.desc;
+    return entry->second.image;
+  }
+
   D3D11CommonTexture::~D3D11CommonTexture() {
-    
+    if (m_localShare) {
+      std::lock_guard lock(localTextureMutex);
+      for (auto i = localTextures.begin(); i != localTextures.end(); ) {
+        if (i->second.image.ptr() == m_image.ptr())
+          i = localTextures.erase(i);
+        else
+          ++i;
+      }
+    }
   }
   
   
@@ -821,6 +859,10 @@ namespace dxvk {
 
     if (hSharedHandle == INVALID_HANDLE_VALUE || !setSharedMetadata(hSharedHandle, &metadata, sizeof(metadata))) {
       Logger::warn("D3D11: Failed to write shared resource info for a texture");
+      m_localShare = m_dimension == D3D11_RESOURCE_DIMENSION_TEXTURE2D
+                  && !desc.dxgi.nt_shared && !desc.dxgi.keyed_mutex
+                  && (m_desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED)
+                  && env::getExeName() == "Hollow Knight Silksong.exe";
     }
 
     if (hSharedHandle != INVALID_HANDLE_VALUE)

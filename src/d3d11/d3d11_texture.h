@@ -98,6 +98,9 @@ namespace dxvk {
             HANDLE                      hSharedHandle);
     
     ~D3D11CommonTexture();
+
+    void RememberSharedHandle(HANDLE handle);
+    static Rc<DxvkImage> LookupSharedTexture(HANDLE handle, D3D11_COMMON_TEXTURE_DESC* desc);
     
     /**
      * \brief Retrieves resource interface
@@ -577,6 +580,7 @@ namespace dxvk {
     D3D11Device*                  m_device;
     D3D11_RESOURCE_DIMENSION      m_dimension;
     D3D11_COMMON_TEXTURE_DESC     m_desc;
+    bool                          m_localShare = false;
     D3D11_ON_12_RESOURCE_INFO     m_11on12;
     D3D11_COMMON_TEXTURE_MAP_MODE m_mapMode;
     DXGI_USAGE                    m_dxgiUsage;
