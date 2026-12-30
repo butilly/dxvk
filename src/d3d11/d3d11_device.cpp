@@ -1507,8 +1507,7 @@ namespace dxvk {
         try {
           const Com<D3D11Texture2D> texture = new D3D11Texture2D(this, &desc, nullptr, hResource);
           texture->GetCommonTexture()->GetImage()->setKeyedMutex(std::move(mutex));
-          texture->QueryInterface(ReturnedInterface, ppResource);
-          return S_OK;
+          return texture->QueryInterface(ReturnedInterface, ppResource);
         }
         catch (const DxvkError& e) {
           Logger::err(e.message());
@@ -1605,8 +1604,7 @@ namespace dxvk {
         try {
           const Com<D3D11Texture2D> texture = new D3D11Texture2D(this, &desc, nullptr, hResource);
           texture->GetCommonTexture()->GetImage()->setKeyedMutex(std::move(mutex));
-          texture->QueryInterface(ReturnedInterface, ppResource);
-          return S_OK;
+          return texture->QueryInterface(ReturnedInterface, ppResource);
         }
         catch (const DxvkError& e) {
           Logger::err(e.message());
@@ -2611,8 +2609,7 @@ namespace dxvk {
     // Only 2D textures may be shared
     try {
       const Com<D3D11Texture2D> texture = new D3D11Texture2D(this, &d3d11Desc, nullptr, hResource);
-      texture->QueryInterface(ReturnedInterface, ppResource);
-      return S_OK;
+      return texture->QueryInterface(ReturnedInterface, ppResource);
     }
     catch (const DxvkError& e) {
       Logger::err(e.message());
