@@ -2,6 +2,7 @@
 
 #include "d3d11_context_imm.h"
 #include "d3d11_video.h"
+#include "d3d11_video_probe.h"
 
 #include <d3d11_video_blit_frag.h>
 #include <d3d11_video_blit_vert.h>
@@ -1214,6 +1215,15 @@ namespace dxvk {
 
     auto& outputView = static_cast<D3D11VideoProcessorOutputView*>(pOutputView)->GetCommon();
     auto views = outputView.GetViews();
+    UINT probe = videoProbe::enabled() ? ++videoProbe::blits : 0;
+    if (videoProbe::sample(probe)) {
+      Logger::info(str::format("VideoProbe streams=", StreamCount));
+      if (StreamCount && pStreams[0].Enable && pStreams[0].pInputSurface) {
+        Com<ID3D11Resource> input;
+        pStreams[0].pInputSurface->GetResource(&input);
+        videoProbe::inspect(m_ctx, input.ptr(), "input", probe);
+      }
+    }
 
     bool hasStreamsEnabled = false;
 
@@ -1269,6 +1279,11 @@ namespace dxvk {
     m_ctx->EmitCs([] (DxvkContext* ctx) {
       ctx->endDebugLabel();
     });
+    if (videoProbe::sample(probe)) {
+      Com<ID3D11Resource> output;
+      pOutputView->GetResource(&output);
+      videoProbe::inspect(m_ctx, output.ptr(), "output", probe);
+    }
 
     return S_OK;
   }

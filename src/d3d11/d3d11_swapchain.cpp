@@ -1,6 +1,7 @@
 #include "d3d11_context_imm.h"
 #include "d3d11_device.h"
 #include "d3d11_swapchain.h"
+#include "d3d11_video_probe.h"
 
 #include "../dxvk/dxvk_latency_builtin.h"
 #include "../dxvk/dxvk_shader_spirv.h"
@@ -414,6 +415,12 @@ namespace dxvk {
     // Flush pending rendering commands before
     auto immediateContext = m_parent->GetContext();
     auto immediateContextLock = immediateContext->LockContext();
+    if (videoProbe::enabled()) {
+      static std::atomic_uint presents{0};
+      UINT n = ++presents;
+      if (videoProbe::sample(n) || n == 2100)
+        videoProbe::inspect(immediateContext, m_backBuffers[0].ptr(), "present", n);
+    }
 
     immediateContext->EndFrame(m_latency);
     immediateContext->ExecuteFlush(GpuFlushType::ExplicitFlush,
