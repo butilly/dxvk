@@ -471,6 +471,10 @@ namespace dxvk {
     { R"(\\WatchDogs2\.exe$)", {{
       { "d3d11.forceComputeUavBarriers",    "True" },
     }} },
+    /* Trials Fusion: limit contiguous WoW64 mappings during texture uploads. */
+    { R"(\\trials_fusion\.exe$)", {{
+      { "dxvk.smallMappedChunks",           "True" },
+    }} },
     /* Rocketbirds 2: Ignores row pitch for       *
      * mapped images, corrupting intro video      */
     { R"(\\Rocketbirds 2\\Game\.exe$)", {{
