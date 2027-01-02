@@ -178,6 +178,48 @@ namespace dxvk {
             packedFormat, image->mipLevelExtent(mip), formatInfo->aspectMask), CACHE_LINE_SIZE);
         }
 
+        // A large mip chain can exceed the largest free 32-bit mapping.
+        // Stream whole block rows through the normal fenced staging path.
+        constexpr VkDeviceSize limit = DxvkMemoryPool::MinChunkSize;
+        if (m_device->config().smallMappedChunks && dataSize > limit
+         && !pTexture->HasPersistentBuffers() && packedFormat == image->info().format
+         && pTexture->GetVkImageType() == VK_IMAGE_TYPE_2D
+         && image->info().sampleCount == VK_SAMPLE_COUNT_1_BIT
+         && formatInfo->aspectMask == VK_IMAGE_ASPECT_COLOR_BIT
+         && !formatInfo->flags.test(DxvkFormatFlag::MultiPlane)) {
+          EmitCs(0u, [image] (DxvkContext* ctx) {
+            ctx->initImage(image, VK_IMAGE_LAYOUT_UNDEFINED);
+          });
+
+          for (uint32_t mip = 0; mip < desc->MipLevels; mip++) {
+            auto extent = image->mipLevelExtent(mip);
+            auto blocks = util::computeBlockCount(extent, formatInfo->blockSize);
+            VkDeviceSize rowBytes = blocks.width * formatInfo->elementSize;
+            uint32_t rows = uint32_t(std::max<VkDeviceSize>(1, limit / rowBytes));
+            for (uint32_t layer = 0; layer < desc->ArraySize; layer++) {
+              const auto& src = pInitialData[D3D11CalcSubresource(mip, layer, desc->MipLevels)];
+              VkImageSubresourceLayers sub = { VK_IMAGE_ASPECT_COLOR_BIT, mip, layer, 1 };
+              for (uint32_t row = 0; row < blocks.height; row += rows) {
+                uint32_t count = std::min(rows, blocks.height - row);
+                uint32_t y = row * formatInfo->blockSize.height;
+                VkExtent3D region = { extent.width,
+                  std::min(count * formatInfo->blockSize.height, extent.height - y), 1 };
+                auto slice = AllocStagingBuffer(count * rowBytes);
+                util::packImageData(slice.mapPtr(0),
+                  static_cast<const char*>(src.pSysMem) + size_t(row) * src.SysMemPitch,
+                  src.SysMemPitch, src.SysMemSlicePitch, 0, 0, VK_IMAGE_TYPE_2D,
+                  region, 1, formatInfo, VK_IMAGE_ASPECT_COLOR_BIT);
+
+                EmitCs(count * rowBytes, [image, sub, y, region, slice, packedFormat] (DxvkContext* ctx) {
+                  ctx->copyBufferToImage(image, sub, VkOffset3D { 0, int32_t(y), 0 },
+                    region, slice.buffer(), slice.offset(), 0, 0, packedFormat);
+                });
+              }
+            }
+          }
+          return;
+        }
+
         stagingSlice = AllocStagingBuffer(dataSize);
       }
 
@@ -359,7 +401,8 @@ namespace dxvk {
       return DxvkBufferSlice();
 
     VkDeviceSize alignedSize = dxvk::align(Size, StagingBufferAlignment);
-    VkDeviceSize maxPending = std::max<VkDeviceSize>(alignedSize, MaxMemoryInFlight);
+    VkDeviceSize maxPending = std::max<VkDeviceSize>(alignedSize,
+      m_device->config().smallMappedChunks ? MaxMemoryPerSubmission : MaxMemoryInFlight);
 
     { std::unique_lock lock(m_mutex);
 

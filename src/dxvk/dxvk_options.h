@@ -64,6 +64,9 @@ namespace dxvk {
     /// Clears all mapped memory to zero.
     bool zeroMappedMemory = false;
 
+    /// Keep upload mappings small on address-space limited WoW64 games.
+    bool smallMappedChunks = false;
+
     /// Allows full-screen exclusive mode on Windows
     bool allowFse = false;
 

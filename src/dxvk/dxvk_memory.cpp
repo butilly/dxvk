@@ -867,7 +867,8 @@ namespace dxvk {
       uint32_t minResourcesPerChunk = 4u;
 
       if (allocationInfo.properties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) {
-        if (allocationInfo.properties & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
+        if ((allocationInfo.properties & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
+         && !m_device->config().smallMappedChunks) {
           // For HVV allocations, it may be beneficial to ignore the chunk size
           // limit if the resource is large. HVV is usually slow to allocate
           // from and may be very limited in size, so we should avoid dedicated
@@ -1979,6 +1980,9 @@ namespace dxvk {
     const DxvkMemoryType&       type,
           bool                  mappable) const {
     VkDeviceSize size = DxvkMemoryPool::MaxChunkSize;
+
+    if (mappable && m_device->config().smallMappedChunks)
+      return DxvkMemoryPool::MinChunkSize;
 
     // Prefer smaller chunks for host-visible allocations in order to
     // reduce the amount of address space required. We compensate for
