@@ -782,6 +782,32 @@ namespace dxvk {
     determineBufferUsageFlagsPerMemoryType();
 
     updateMemoryHeapBudgets();
+
+    // Acquire one low WoW64 mapping while address space is still available.
+    // Keep it out of normal suballocation until a later map actually fails.
+    if (m_device->config().smallMappedChunks) {
+      constexpr VkMemoryPropertyFlags flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
+                                            | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+      uint32_t mask = m_globalBufferMemoryTypes & getMemoryTypeMask(flags);
+      if (mask) {
+        auto& type = m_memTypes[bit::tzcnt(mask)];
+        auto reserve = allocateDeviceMemory(type, 16ull << 20, nullptr);
+        if (reserve.buffer) {
+          try {
+            mapDeviceMemory(reserve, flags);
+            m_mapReserve = reserve;
+            m_reserveType = &type;
+            m_reserveCookie = reserve.cookie;
+            Logger::info("WoW64: reserved 16 MiB of mapped buffer memory");
+          } catch (const DxvkError& e) {
+            freeDeviceMemory(type, reserve);
+            Logger::warn(str::format("WoW64 reserve unavailable: ", e.message()));
+          }
+        } else if (reserve.memory) {
+          freeDeviceMemory(type, reserve);
+        }
+      }
+    }
   }
   
   
@@ -791,6 +817,9 @@ namespace dxvk {
     // Free all resources that are still queued up for relocation
     // before destroying any allocator structures
     m_relocations.clear();
+
+    if (m_mapReserve.memory)
+      freeDeviceMemory(*m_reserveType, m_mapReserve);
 
     // Destroy shared caches so that any allocations
     // that are still alive get returned to the device
@@ -895,7 +924,12 @@ namespace dxvk {
         if (!memory.memory)
           continue;
 
-        mapDeviceMemory(memory, allocationInfo.properties);
+        if (!mapOrActivateReserve(type, memory, allocationInfo.properties, size)) {
+          address = selectedPool.alloc(size, requirements.alignment);
+          if (address < 0)
+            continue;
+          return createAllocation(type, selectedPool, address, size, allocationInfo);
+        }
         return createAllocation(type, memory, allocationInfo);
       }
 
@@ -1498,6 +1532,29 @@ namespace dxvk {
   }
 
 
+  bool DxvkMemoryAllocator::mapOrActivateReserve(
+          DxvkMemoryType&       type,
+          DxvkDeviceMemory&     memory,
+          VkMemoryPropertyFlags properties,
+          VkDeviceSize          requiredSize) {
+    try {
+      mapDeviceMemory(memory, properties);
+      return true;
+    } catch (const DxvkError&) {
+      freeDeviceMemory(type, memory);
+      if (&type != m_reserveType || !m_mapReserve.memory || requiredSize > m_mapReserve.size)
+        throw;
+
+      // Only normal allocations may share the reserve. Vulkan dedicated
+      // allocations with a pNext chain never go through this helper.
+      addPoolChunk(type.mappedPool, m_mapReserve);
+      m_mapReserve = DxvkDeviceMemory();
+      Logger::info(str::format("WoW64: activated mapped reserve for ", requiredSize, " bytes"));
+      return false;
+    }
+  }
+
+
   bool DxvkMemoryAllocator::allocateChunkInPool(
           DxvkMemoryType&       type,
           DxvkMemoryPool&       pool,
@@ -1518,7 +1575,8 @@ namespace dxvk {
     if (!chunk.memory)
       return false;
 
-    mapDeviceMemory(chunk, properties);
+    if (!mapOrActivateReserve(type, chunk, properties, requiredSize))
+      return true;
 
     // If we expect the application to require more memory in the
     // future, increase the chunk size for subsequent allocations.
@@ -1526,14 +1584,20 @@ namespace dxvk {
      && pool.nextChunkSize <= type.stats.memoryAllocated / 2u)
       pool.nextChunkSize *= 2u;
 
-    // Add the newly created chunk to the pool
+    addPoolChunk(pool, chunk);
+    return true;
+  }
+
+
+  void DxvkMemoryAllocator::addPoolChunk(
+          DxvkMemoryPool&       pool,
+    const DxvkDeviceMemory&     chunk) {
     uint32_t chunkIndex = pool.pageAllocator.addChunk(chunk.size);
 
     pool.chunks.resize(std::max<size_t>(pool.chunks.size(), chunkIndex + 1u));
     pool.chunks[chunkIndex].memory = chunk;
     pool.chunks[chunkIndex].unusedTime = high_resolution_clock::time_point();
     pool.chunks[chunkIndex].canMove = true;
-    return true;
   }
 
 
@@ -1769,6 +1833,11 @@ namespace dxvk {
       DxvkMemoryChunk& chunk = pool.chunks[i];
 
       if (!chunk.memory.memory || pool.pageAllocator.pagesUsed(i))
+        continue;
+
+      // Retain the fallback across idle periods, but honour forced cleanup.
+      if (m_reserveCookie && chunk.memory.cookie == m_reserveCookie
+       && allocationSize <= heapBudget && heapAllocated <= heapBudget - allocationSize)
         continue;
 
       // Free the chunk if it is smaller than the current chunk size of

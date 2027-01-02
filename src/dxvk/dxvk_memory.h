@@ -1405,6 +1405,10 @@ namespace dxvk {
     VkBufferUsageFlags  m_globalBufferUsageFlags = 0u;
     uint32_t            m_globalBufferMemoryTypes = 0u;
 
+    DxvkDeviceMemory    m_mapReserve = { };
+    DxvkMemoryType*     m_reserveType = nullptr;
+    uint64_t            m_reserveCookie = 0u;
+
     uint32_t            m_sparseMemoryTypes = 0u;
 
     std::array<uint32_t, 16> m_memTypesByPropertyFlags = { };
@@ -1432,6 +1436,14 @@ namespace dxvk {
     void assignMemoryDebugName(
       const DxvkDeviceMemory&     memory,
       const DxvkMemoryType&       type);
+
+    bool mapOrActivateReserve(
+            DxvkMemoryType&       type,
+            DxvkDeviceMemory&     memory,
+            VkMemoryPropertyFlags properties,
+            VkDeviceSize          requiredSize);
+
+    void addPoolChunk(DxvkMemoryPool& pool, const DxvkDeviceMemory& chunk);
 
     bool allocateChunkInPool(
             DxvkMemoryType&       type,
