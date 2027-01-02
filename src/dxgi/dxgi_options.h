@@ -17,6 +17,8 @@ namespace dxvk {
   struct DxgiOptions {
     DxgiOptions(const Config& config);
 
+    bool shouldHideIntelGpu() const;
+
     void incRef() {
       m_useCount.fetch_add(1u);
     }
@@ -52,6 +54,9 @@ namespace dxvk {
     /// Reports Intel GPUs as a different vendor (usually AMD)
     bool hideIntelGpu;
 
+    /// Reports Qualcomm GPUs as a different vendor (usually AMD)
+    bool hideQualcommGpu;
+
     /// Enable HDR
     bool enableHDR;
 
@@ -73,5 +78,5 @@ namespace dxvk {
     std::atomic<uint32_t> m_useCount = { 0u };
 
   };
-  
+
 }

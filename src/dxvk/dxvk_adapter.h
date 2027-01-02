@@ -9,6 +9,7 @@
 #include "dxvk_format.h"
 
 #include "../util/util_gdi.h"
+#include "../util/util_time.h"
 
 namespace dxvk {
   
@@ -22,9 +23,10 @@ namespace dxvk {
    * Based on PCIe IDs.
    */
   enum class DxvkGpuVendor : uint16_t {
-    Amd    = 0x1002,
-    Nvidia = 0x10de,
-    Intel  = 0x8086,
+    Amd       = 0x1002,
+    Nvidia    = 0x10de,
+    Intel     = 0x8086,
+    Qualcomm  = 0x5143,
   };
 
   /**
@@ -181,7 +183,7 @@ namespace dxvk {
      * logical devices.
      * \returns Memory heap info
      */
-    DxvkAdapterMemoryInfo getMemoryHeapInfo() const;
+    DxvkAdapterMemoryInfo getMemoryHeapInfo();
     
     /**
      * \brief Queries format feature support
@@ -329,6 +331,13 @@ namespace dxvk {
     bool                m_linkedToDGPU = false;
 
     std::array<DxvkAdapterMemoryStats, VK_MAX_MEMORY_HEAPS> m_memoryStats = { };
+
+    // Driver-reported heap budget and usage, reused for a few milliseconds: applications
+    // may query the budget thousands of times per second from several threads, and each
+    // query is a kernel round trip in the driver.
+    dxvk::mutex                                              m_memBudgetLock;
+    high_resolution_clock::time_point                        m_memBudgetTime = { };
+    std::optional<VkPhysicalDeviceMemoryBudgetPropertiesEXT> m_memBudget;
 
     Rc<DxvkDevice> createDevice(bool safeMode);
 
