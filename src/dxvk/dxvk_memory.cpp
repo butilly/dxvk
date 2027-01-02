@@ -765,6 +765,7 @@ namespace dxvk {
 
       type.devicePool.maxChunkSize = determineMaxChunkSize(type, false);
       type.mappedPool.maxChunkSize = determineMaxChunkSize(type, true);
+      type.mappedPool.nextChunkSize = std::min(type.mappedPool.nextChunkSize, type.mappedPool.maxChunkSize);
 
       // Uncached system memory is going to be used for large temporary allocations
       // during resource creation. Account for that by always using full-sized chunks.
@@ -1508,7 +1509,8 @@ namespace dxvk {
     // allocation.
     DxvkDeviceMemory chunk = { };
 
-    while (!chunk.memory && desiredSize >= std::max(requiredSize, DxvkMemoryPool::MinChunkSize)) {
+    const auto minSize = std::min(pool.maxChunkSize, DxvkMemoryPool::MinChunkSize);
+    while (!chunk.memory && desiredSize >= std::max(requiredSize, minSize)) {
       chunk = allocateDeviceMemory(type, desiredSize, nullptr);
       desiredSize /= 2u;
     }
@@ -1982,7 +1984,7 @@ namespace dxvk {
     VkDeviceSize size = DxvkMemoryPool::MaxChunkSize;
 
     if (mappable && m_device->config().smallMappedChunks)
-      return DxvkMemoryPool::MinChunkSize;
+      return DxvkMemoryPool::SmallMappedChunkSize;
 
     // Prefer smaller chunks for host-visible allocations in order to
     // reduce the amount of address space required. We compensate for

@@ -103,6 +103,7 @@ namespace dxvk {
   struct DxvkMemoryPool {
     constexpr static VkDeviceSize MaxChunkSize = DxvkPageAllocator::MaxChunkSize;
     constexpr static VkDeviceSize MinChunkSize = MaxChunkSize / 64u;
+    constexpr static VkDeviceSize SmallMappedChunkSize = 1ull << 20;
 
     /// Backing storage for allocated memory chunks
     std::vector<DxvkMemoryChunk> chunks;

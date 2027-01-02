@@ -180,7 +180,7 @@ namespace dxvk {
 
         // A large mip chain can exceed the largest free 32-bit mapping.
         // Stream whole block rows through the normal fenced staging path.
-        constexpr VkDeviceSize limit = DxvkMemoryPool::MinChunkSize;
+        constexpr VkDeviceSize limit = DxvkMemoryPool::SmallMappedChunkSize;
         if (m_device->config().smallMappedChunks && dataSize > limit
          && !pTexture->HasPersistentBuffers() && packedFormat == image->info().format
          && pTexture->GetVkImageType() == VK_IMAGE_TYPE_2D
@@ -402,7 +402,8 @@ namespace dxvk {
 
     VkDeviceSize alignedSize = dxvk::align(Size, StagingBufferAlignment);
     VkDeviceSize maxPending = std::max<VkDeviceSize>(alignedSize,
-      m_device->config().smallMappedChunks ? MaxMemoryPerSubmission : MaxMemoryInFlight);
+      m_device->config().smallMappedChunks ? 2u * DxvkMemoryPool::SmallMappedChunkSize : MaxMemoryInFlight);
+    const auto flushLimit = std::min<VkDeviceSize>(MaxMemoryPerSubmission, maxPending);
 
     { std::unique_lock lock(m_mutex);
 
@@ -416,7 +417,7 @@ namespace dxvk {
 
       while (true) {
         // Flush pending commands to guarantee forward progress
-        if (m_memoryRecorded - m_memorySignaled + alignedSize > MaxMemoryPerSubmission)
+        if (m_memoryRecorded - m_memorySignaled + alignedSize > flushLimit)
           ExecuteFlushLocked();
 
         // If necessary, wait for GPU to consume and release memory so that we
